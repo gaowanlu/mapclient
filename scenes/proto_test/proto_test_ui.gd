@@ -70,6 +70,8 @@ var _field_widgets := {}
 var _current_cmd := -1
 var _class_registry := {}
 var _ws_connected := false
+# 防止程序化设置 cmd_value_edit.text 时再次触发 _on_cmd_value_changed 造成重复重建
+var _updating_cmd := false
 
 # =========================================================
 #  工具函数
@@ -325,12 +327,16 @@ func _populate_cmd_options() -> void:
 
 func _on_cmd_option_selected(index: int) -> void:
 	var cmd: int = cmd_option.get_item_id(index)
+	_updating_cmd = true
 	cmd_value_edit.text = str(cmd)
+	_updating_cmd = false
 	_current_cmd = cmd
 	_build_field_editor(cmd)
 
 func _on_cmd_value_changed(new_text: String) -> void:
 	# 用户直接在输入框修改 cmd 号
+	if _updating_cmd:
+		return
 	var text := new_text.strip_edges()
 	if text.is_empty():
 		return
@@ -344,8 +350,11 @@ func _on_cmd_value_changed(new_text: String) -> void:
 		_build_field_editor(cmd)
 
 func _build_field_editor(cmd: int) -> void:
-	# 清空现有字段
+	if fields_container == null:
+		return
+	# 清空现有字段：先立即摘除旧控件（避免 queue_free 延迟一帧导致新旧字段同屏），再排队释放
 	for child in fields_container.get_children():
+		fields_container.remove_child(child)
 		child.queue_free()
 	_field_widgets.clear()
 
