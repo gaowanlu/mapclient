@@ -1,6 +1,6 @@
 class_name WSDemo extends Node
 
-@export var websocket_url = "ws://www.mfavant.xyz:20025"
+@export var websocket_url = "wss://mfavant.duckdns.org:20026"
 @export var userId = ""
 @export var password = ""
 
@@ -54,7 +54,7 @@ func _process(delta: float) -> void:
 		if !already_try_login:
 			print("进行登录请求")
 			already_try_login = true;
-			protoPackage.set_cmd(ProtoCmd.ProtoCmd.PROTO_CMD_CS_REQ_LOGIN);
+			protoPackage.set_cmd(ProtoCmd.ProtoCmd.CS_REQ_LOGIN);
 			protoPackage.set_protocol(protoCSReqLogin.to_bytes());
 			socket.send(protoPackage.to_bytes());
 
@@ -64,7 +64,7 @@ func _process(delta: float) -> void:
 			if ProtoCmd.PB_ERR.NO_ERRORS == err:
 				print("解包成功")
 				print("cmd=",protoPackage.get_cmd())
-				if protoPackage.get_cmd() == ProtoCmd.ProtoCmd.PROTO_CMD_CS_RES_LOGIN:
+				if protoPackage.get_cmd() == ProtoCmd.ProtoCmd.CS_RES_LOGIN:
 					print("PROTO_CMD_CS_RES_LOGIN")
 					protoCSResLogin.from_bytes(protoPackage.get_protocol())
 					print("sessionId=", protoCSResLogin.get_sessionId())

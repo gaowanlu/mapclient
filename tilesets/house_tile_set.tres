@@ -1,4 +1,4 @@
-[gd_resource type="TileSet" load_steps=7 format=3 uid="uid://c7crtrsvwqfsd"]
+[gd_resource type="TileSet" format=3 uid="uid://c7crtrsvwqfsd"]
 
 [ext_resource type="Texture2D" uid="uid://cr2d4wfxhw3q6" path="res://assets/game/tilesets/wooden_house_walls_tilset.png" id="1_uaqb7"]
 [ext_resource type="Texture2D" uid="uid://cprdg3gqssek7" path="res://assets/game/objects/basic_furniture.png" id="2_yxgbh"]

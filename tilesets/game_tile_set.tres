@@ -1,4 +1,4 @@
-[gd_resource type="TileSet" load_steps=15 format=3 uid="uid://e7i4kiw8k8c8"]
+[gd_resource type="TileSet" format=3 uid="uid://e7i4kiw8k8c8"]
 
 [ext_resource type="PackedScene" uid="uid://d277twgphd6yt" path="res://scenes/houses/large_house.tscn" id="1_pudl8"]
 [ext_resource type="Texture2D" uid="uid://qfaogiw4xt6a" path="res://assets/game/tilesets/water.png" id="1_tjtrf"]

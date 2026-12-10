@@ -1,7 +1,7 @@
 #
 # BSD 3-Clause License
 #
-# Copyright (c) 2018 - 2023, Oleg Malyavkin
+# Copyright (c) 2018 - 2026, Oleg Malyavkin
 # All rights reserved.
 #
 # Redistribution and use in source and binary forms, with or without
@@ -211,44 +211,42 @@ class PBPacker:
 		return bytes
 
 	static func unpack_bytes(bytes : PackedByteArray, index : int, count : int, data_type : int):
-		var value = 0
 		if data_type == PB_DATA_TYPE.FLOAT:
-			var spb : StreamPeerBuffer = StreamPeerBuffer.new()
-			for i in range(index, count + index):
-				spb.put_u8(bytes[i])
-			spb.seek(0)
-			value = spb.get_float()
+			return bytes.decode_float(index)
 		elif data_type == PB_DATA_TYPE.DOUBLE:
-			var spb : StreamPeerBuffer = StreamPeerBuffer.new()
-			for i in range(index, count + index):
-				spb.put_u8(bytes[i])
-			spb.seek(0)
-			value = spb.get_double()
+			return bytes.decode_double(index)
+		elif data_type == PB_DATA_TYPE.FIXED32:
+			return bytes.decode_u32(index)
+		elif data_type == PB_DATA_TYPE.SFIXED32:
+			return bytes.decode_s32(index)
+		elif data_type == PB_DATA_TYPE.FIXED64:
+			return bytes.decode_u64(index)
+		elif data_type == PB_DATA_TYPE.SFIXED64:
+			return bytes.decode_s64(index)
 		else:
-			for i in range(index + count - 1, index - 1, -1):
-				value |= (bytes[i] & 0xFF)
-				if i != index:
-					value <<= 8
-		return value
+			var value : int = 0
+			for i in range(count):
+				value |= bytes[index + i] << (8 * i)
+			return value
 
 	static func unpack_varint(varint_bytes) -> int:
 		var value : int = 0
-		for i in range(varint_bytes.size() - 1, -1, -1):
-			value |= varint_bytes[i] & 0x7F
-			if i != 0:
-				value <<= 7
+		var i: int = varint_bytes.size() - 1
+		while i > -1:
+			value = (value << 7) | (varint_bytes[i] & 0x7F)
+			i -= 1
 		return value
 
 	static func pack_type_tag(type : int, tag : int) -> PackedByteArray:
 		return pack_varint((tag << 3) | type)
 
 	static func isolate_varint(bytes : PackedByteArray, index : int) -> PackedByteArray:
-		var result : PackedByteArray = PackedByteArray()
-		for i in range(index, bytes.size()):
-			result.append(bytes[i])
+		var i: int = index
+		while i <= index + 10 && i < bytes.size(): # Protobuf varint max size is 10 bytes
 			if !(bytes[i] & 0x80):
-				break
-		return result
+				return bytes.slice(index, i + 1)
+			i += 1
+		return [] # Unreachable
 
 	static func unpack_type_tag(bytes : PackedByteArray, index : int) -> PBTypeTag:
 		var varint_bytes : PackedByteArray = isolate_varint(bytes, index)
@@ -489,18 +487,14 @@ class PBPacker:
 							else:
 								return offset
 						elif field.type == PB_DATA_TYPE.STRING:
-							var str_bytes : PackedByteArray = PackedByteArray()
-							for i in range(offset, inner_size + offset):
-								str_bytes.append(bytes[i])
+							var str_bytes : PackedByteArray = bytes.slice(offset, inner_size + offset)
 							if field.rule == PB_RULE.REPEATED:
 								field.value.append(str_bytes.get_string_from_utf8())
 							else:
 								field.value = str_bytes.get_string_from_utf8()
 							return offset + inner_size
 						elif field.type == PB_DATA_TYPE.BYTES:
-							var val_bytes : PackedByteArray = PackedByteArray()
-							for i in range(offset, inner_size + offset):
-								val_bytes.append(bytes[i])
+							var val_bytes : PackedByteArray = bytes.slice(offset, inner_size + offset)
 							if field.rule == PB_RULE.REPEATED:
 								field.value.append(val_bytes)
 							else:
@@ -790,6 +784,11 @@ class ProtoCSReqLogin:
 		service.field = __password
 		data[__password.tag] = service
 		
+		__version = PBField.new("version", PB_DATA_TYPE.STRING, PB_RULE.OPTIONAL, 3, true, DEFAULT_VALUES_3[PB_DATA_TYPE.STRING])
+		service = PBServiceField.new()
+		service.field = __version
+		data[__version.tag] = service
+		
 	var data = {}
 	
 	var __userId: PBField
@@ -817,6 +816,19 @@ class ProtoCSReqLogin:
 		__password.value = DEFAULT_VALUES_3[PB_DATA_TYPE.STRING]
 	func set_password(value : String) -> void:
 		__password.value = value
+	
+	var __version: PBField
+	func has_version() -> bool:
+		if __version.value != null:
+			return true
+		return false
+	func get_version() -> String:
+		return __version.value
+	func clear_version() -> void:
+		data[3].state = PB_SERVICE_STATE.UNFILLED
+		__version.value = DEFAULT_VALUES_3[PB_DATA_TYPE.STRING]
+	func set_version(value : String) -> void:
+		__version.value = value
 	
 	func _to_string() -> String:
 		return PBPacker.message_to_string(data)
@@ -853,6 +865,11 @@ class ProtoCSResLogin:
 		service.field = __sessionId
 		data[__sessionId.tag] = service
 		
+		__serverVersion = PBField.new("serverVersion", PB_DATA_TYPE.STRING, PB_RULE.OPTIONAL, 3, true, DEFAULT_VALUES_3[PB_DATA_TYPE.STRING])
+		service = PBServiceField.new()
+		service.field = __serverVersion
+		data[__serverVersion.tag] = service
+		
 	var data = {}
 	
 	var __ret: PBField
@@ -880,6 +897,19 @@ class ProtoCSResLogin:
 		__sessionId.value = DEFAULT_VALUES_3[PB_DATA_TYPE.STRING]
 	func set_sessionId(value : String) -> void:
 		__sessionId.value = value
+	
+	var __serverVersion: PBField
+	func has_serverVersion() -> bool:
+		if __serverVersion.value != null:
+			return true
+		return false
+	func get_serverVersion() -> String:
+		return __serverVersion.value
+	func clear_serverVersion() -> void:
+		data[3].state = PB_SERVICE_STATE.UNFILLED
+		__serverVersion.value = DEFAULT_VALUES_3[PB_DATA_TYPE.STRING]
+	func set_serverVersion(value : String) -> void:
+		__serverVersion.value = value
 	
 	func _to_string() -> String:
 		return PBPacker.message_to_string(data)
@@ -1608,25 +1638,25 @@ class ProtoCSMapLeaveReq:
 	func _init():
 		var service
 		
-		__reserve = PBField.new("reserve", PB_DATA_TYPE.INT32, PB_RULE.OPTIONAL, 1, true, DEFAULT_VALUES_3[PB_DATA_TYPE.INT32])
+		__nothing = PBField.new("nothing", PB_DATA_TYPE.INT32, PB_RULE.OPTIONAL, 1, true, DEFAULT_VALUES_3[PB_DATA_TYPE.INT32])
 		service = PBServiceField.new()
-		service.field = __reserve
-		data[__reserve.tag] = service
+		service.field = __nothing
+		data[__nothing.tag] = service
 		
 	var data = {}
 	
-	var __reserve: PBField
-	func has_reserve() -> bool:
-		if __reserve.value != null:
+	var __nothing: PBField
+	func has_nothing() -> bool:
+		if __nothing.value != null:
 			return true
 		return false
-	func get_reserve() -> int:
-		return __reserve.value
-	func clear_reserve() -> void:
+	func get_nothing() -> int:
+		return __nothing.value
+	func clear_nothing() -> void:
 		data[1].state = PB_SERVICE_STATE.UNFILLED
-		__reserve.value = DEFAULT_VALUES_3[PB_DATA_TYPE.INT32]
-	func set_reserve(value : int) -> void:
-		__reserve.value = value
+		__nothing.value = DEFAULT_VALUES_3[PB_DATA_TYPE.INT32]
+	func set_nothing(value : int) -> void:
+		__nothing.value = value
 	
 	func _to_string() -> String:
 		return PBPacker.message_to_string(data)
@@ -2157,6 +2187,16 @@ class ProtoMap3DPlayerPayload:
 		service.field = __lastClientTime
 		data[__lastClientTime.tag] = service
 		
+		__hp = PBField.new("hp", PB_DATA_TYPE.INT32, PB_RULE.OPTIONAL, 10, true, DEFAULT_VALUES_3[PB_DATA_TYPE.INT32])
+		service = PBServiceField.new()
+		service.field = __hp
+		data[__hp.tag] = service
+		
+		__maxHp = PBField.new("maxHp", PB_DATA_TYPE.INT32, PB_RULE.OPTIONAL, 11, true, DEFAULT_VALUES_3[PB_DATA_TYPE.INT32])
+		service = PBServiceField.new()
+		service.field = __maxHp
+		data[__maxHp.tag] = service
+		
 	var data = {}
 	
 	var __userId: PBField
@@ -2275,6 +2315,32 @@ class ProtoMap3DPlayerPayload:
 		__lastClientTime.value = DEFAULT_VALUES_3[PB_DATA_TYPE.UINT64]
 	func set_lastClientTime(value : int) -> void:
 		__lastClientTime.value = value
+	
+	var __hp: PBField
+	func has_hp() -> bool:
+		if __hp.value != null:
+			return true
+		return false
+	func get_hp() -> int:
+		return __hp.value
+	func clear_hp() -> void:
+		data[10].state = PB_SERVICE_STATE.UNFILLED
+		__hp.value = DEFAULT_VALUES_3[PB_DATA_TYPE.INT32]
+	func set_hp(value : int) -> void:
+		__hp.value = value
+	
+	var __maxHp: PBField
+	func has_maxHp() -> bool:
+		if __maxHp.value != null:
+			return true
+		return false
+	func get_maxHp() -> int:
+		return __maxHp.value
+	func clear_maxHp() -> void:
+		data[11].state = PB_SERVICE_STATE.UNFILLED
+		__maxHp.value = DEFAULT_VALUES_3[PB_DATA_TYPE.INT32]
+	func set_maxHp(value : int) -> void:
+		__maxHp.value = value
 	
 	func _to_string() -> String:
 		return PBPacker.message_to_string(data)
@@ -2472,25 +2538,25 @@ class ProtoCSMap3DLeaveReq:
 	func _init():
 		var service
 		
-		__reserve = PBField.new("reserve", PB_DATA_TYPE.INT32, PB_RULE.OPTIONAL, 1, true, DEFAULT_VALUES_3[PB_DATA_TYPE.INT32])
+		__nothing = PBField.new("nothing", PB_DATA_TYPE.INT32, PB_RULE.OPTIONAL, 1, true, DEFAULT_VALUES_3[PB_DATA_TYPE.INT32])
 		service = PBServiceField.new()
-		service.field = __reserve
-		data[__reserve.tag] = service
+		service.field = __nothing
+		data[__nothing.tag] = service
 		
 	var data = {}
 	
-	var __reserve: PBField
-	func has_reserve() -> bool:
-		if __reserve.value != null:
+	var __nothing: PBField
+	func has_nothing() -> bool:
+		if __nothing.value != null:
 			return true
 		return false
-	func get_reserve() -> int:
-		return __reserve.value
-	func clear_reserve() -> void:
+	func get_nothing() -> int:
+		return __nothing.value
+	func clear_nothing() -> void:
 		data[1].state = PB_SERVICE_STATE.UNFILLED
-		__reserve.value = DEFAULT_VALUES_3[PB_DATA_TYPE.INT32]
-	func set_reserve(value : int) -> void:
-		__reserve.value = value
+		__nothing.value = DEFAULT_VALUES_3[PB_DATA_TYPE.INT32]
+	func set_nothing(value : int) -> void:
+		__nothing.value = value
 	
 	func _to_string() -> String:
 		return PBPacker.message_to_string(data)
@@ -2536,6 +2602,1797 @@ class ProtoCSMap3DLeaveRes:
 		__ret.value = DEFAULT_VALUES_3[PB_DATA_TYPE.INT32]
 	func set_ret(value : int) -> void:
 		__ret.value = value
+	
+	func _to_string() -> String:
+		return PBPacker.message_to_string(data)
+		
+	func to_bytes() -> PackedByteArray:
+		return PBPacker.pack_message(data)
+		
+	func from_bytes(bytes : PackedByteArray, offset : int = 0, limit : int = -1) -> int:
+		var cur_limit = bytes.size()
+		if limit != -1:
+			cur_limit = limit
+		var result = PBPacker.unpack_message(data, bytes, offset, cur_limit)
+		if result == cur_limit:
+			if PBPacker.check_required(data):
+				if limit == -1:
+					return PB_ERR.NO_ERRORS
+			else:
+				return PB_ERR.REQUIRED_FIELDS
+		elif limit == -1 && result > 0:
+			return PB_ERR.PARSE_INCOMPLETE
+		return result
+	
+class ProtoCSReqCreateUser:
+	func _init():
+		var service
+		
+		__userId = PBField.new("userId", PB_DATA_TYPE.STRING, PB_RULE.OPTIONAL, 1, true, DEFAULT_VALUES_3[PB_DATA_TYPE.STRING])
+		service = PBServiceField.new()
+		service.field = __userId
+		data[__userId.tag] = service
+		
+		__password = PBField.new("password", PB_DATA_TYPE.STRING, PB_RULE.OPTIONAL, 2, true, DEFAULT_VALUES_3[PB_DATA_TYPE.STRING])
+		service = PBServiceField.new()
+		service.field = __password
+		data[__password.tag] = service
+		
+	var data = {}
+	
+	var __userId: PBField
+	func has_userId() -> bool:
+		if __userId.value != null:
+			return true
+		return false
+	func get_userId() -> String:
+		return __userId.value
+	func clear_userId() -> void:
+		data[1].state = PB_SERVICE_STATE.UNFILLED
+		__userId.value = DEFAULT_VALUES_3[PB_DATA_TYPE.STRING]
+	func set_userId(value : String) -> void:
+		__userId.value = value
+	
+	var __password: PBField
+	func has_password() -> bool:
+		if __password.value != null:
+			return true
+		return false
+	func get_password() -> String:
+		return __password.value
+	func clear_password() -> void:
+		data[2].state = PB_SERVICE_STATE.UNFILLED
+		__password.value = DEFAULT_VALUES_3[PB_DATA_TYPE.STRING]
+	func set_password(value : String) -> void:
+		__password.value = value
+	
+	func _to_string() -> String:
+		return PBPacker.message_to_string(data)
+		
+	func to_bytes() -> PackedByteArray:
+		return PBPacker.pack_message(data)
+		
+	func from_bytes(bytes : PackedByteArray, offset : int = 0, limit : int = -1) -> int:
+		var cur_limit = bytes.size()
+		if limit != -1:
+			cur_limit = limit
+		var result = PBPacker.unpack_message(data, bytes, offset, cur_limit)
+		if result == cur_limit:
+			if PBPacker.check_required(data):
+				if limit == -1:
+					return PB_ERR.NO_ERRORS
+			else:
+				return PB_ERR.REQUIRED_FIELDS
+		elif limit == -1 && result > 0:
+			return PB_ERR.PARSE_INCOMPLETE
+		return result
+	
+class ProtoCSResCreateUser:
+	func _init():
+		var service
+		
+		__ret = PBField.new("ret", PB_DATA_TYPE.INT32, PB_RULE.OPTIONAL, 1, true, DEFAULT_VALUES_3[PB_DATA_TYPE.INT32])
+		service = PBServiceField.new()
+		service.field = __ret
+		data[__ret.tag] = service
+		
+		__userId = PBField.new("userId", PB_DATA_TYPE.STRING, PB_RULE.OPTIONAL, 2, true, DEFAULT_VALUES_3[PB_DATA_TYPE.STRING])
+		service = PBServiceField.new()
+		service.field = __userId
+		data[__userId.tag] = service
+		
+		__password = PBField.new("password", PB_DATA_TYPE.STRING, PB_RULE.OPTIONAL, 3, true, DEFAULT_VALUES_3[PB_DATA_TYPE.STRING])
+		service = PBServiceField.new()
+		service.field = __password
+		data[__password.tag] = service
+		
+		__userRecordID = PBField.new("userRecordID", PB_DATA_TYPE.UINT64, PB_RULE.OPTIONAL, 4, true, DEFAULT_VALUES_3[PB_DATA_TYPE.UINT64])
+		service = PBServiceField.new()
+		service.field = __userRecordID
+		data[__userRecordID.tag] = service
+		
+	var data = {}
+	
+	var __ret: PBField
+	func has_ret() -> bool:
+		if __ret.value != null:
+			return true
+		return false
+	func get_ret() -> int:
+		return __ret.value
+	func clear_ret() -> void:
+		data[1].state = PB_SERVICE_STATE.UNFILLED
+		__ret.value = DEFAULT_VALUES_3[PB_DATA_TYPE.INT32]
+	func set_ret(value : int) -> void:
+		__ret.value = value
+	
+	var __userId: PBField
+	func has_userId() -> bool:
+		if __userId.value != null:
+			return true
+		return false
+	func get_userId() -> String:
+		return __userId.value
+	func clear_userId() -> void:
+		data[2].state = PB_SERVICE_STATE.UNFILLED
+		__userId.value = DEFAULT_VALUES_3[PB_DATA_TYPE.STRING]
+	func set_userId(value : String) -> void:
+		__userId.value = value
+	
+	var __password: PBField
+	func has_password() -> bool:
+		if __password.value != null:
+			return true
+		return false
+	func get_password() -> String:
+		return __password.value
+	func clear_password() -> void:
+		data[3].state = PB_SERVICE_STATE.UNFILLED
+		__password.value = DEFAULT_VALUES_3[PB_DATA_TYPE.STRING]
+	func set_password(value : String) -> void:
+		__password.value = value
+	
+	var __userRecordID: PBField
+	func has_userRecordID() -> bool:
+		if __userRecordID.value != null:
+			return true
+		return false
+	func get_userRecordID() -> int:
+		return __userRecordID.value
+	func clear_userRecordID() -> void:
+		data[4].state = PB_SERVICE_STATE.UNFILLED
+		__userRecordID.value = DEFAULT_VALUES_3[PB_DATA_TYPE.UINT64]
+	func set_userRecordID(value : int) -> void:
+		__userRecordID.value = value
+	
+	func _to_string() -> String:
+		return PBPacker.message_to_string(data)
+		
+	func to_bytes() -> PackedByteArray:
+		return PBPacker.pack_message(data)
+		
+	func from_bytes(bytes : PackedByteArray, offset : int = 0, limit : int = -1) -> int:
+		var cur_limit = bytes.size()
+		if limit != -1:
+			cur_limit = limit
+		var result = PBPacker.unpack_message(data, bytes, offset, cur_limit)
+		if result == cur_limit:
+			if PBPacker.check_required(data):
+				if limit == -1:
+					return PB_ERR.NO_ERRORS
+			else:
+				return PB_ERR.REQUIRED_FIELDS
+		elif limit == -1 && result > 0:
+			return PB_ERR.PARSE_INCOMPLETE
+		return result
+	
+class ProtoCSReqMap3DShoot:
+	func _init():
+		var service
+		
+		__shooterId = PBField.new("shooterId", PB_DATA_TYPE.STRING, PB_RULE.OPTIONAL, 1, true, DEFAULT_VALUES_3[PB_DATA_TYPE.STRING])
+		service = PBServiceField.new()
+		service.field = __shooterId
+		data[__shooterId.tag] = service
+		
+		__dirX = PBField.new("dirX", PB_DATA_TYPE.INT32, PB_RULE.OPTIONAL, 2, true, DEFAULT_VALUES_3[PB_DATA_TYPE.INT32])
+		service = PBServiceField.new()
+		service.field = __dirX
+		data[__dirX.tag] = service
+		
+		__dirY = PBField.new("dirY", PB_DATA_TYPE.INT32, PB_RULE.OPTIONAL, 3, true, DEFAULT_VALUES_3[PB_DATA_TYPE.INT32])
+		service = PBServiceField.new()
+		service.field = __dirY
+		data[__dirY.tag] = service
+		
+		__dirZ = PBField.new("dirZ", PB_DATA_TYPE.INT32, PB_RULE.OPTIONAL, 4, true, DEFAULT_VALUES_3[PB_DATA_TYPE.INT32])
+		service = PBServiceField.new()
+		service.field = __dirZ
+		data[__dirZ.tag] = service
+		
+		__shootDist = PBField.new("shootDist", PB_DATA_TYPE.INT32, PB_RULE.OPTIONAL, 5, true, DEFAULT_VALUES_3[PB_DATA_TYPE.INT32])
+		service = PBServiceField.new()
+		service.field = __shootDist
+		data[__shootDist.tag] = service
+		
+		__clientTime = PBField.new("clientTime", PB_DATA_TYPE.UINT64, PB_RULE.OPTIONAL, 6, true, DEFAULT_VALUES_3[PB_DATA_TYPE.UINT64])
+		service = PBServiceField.new()
+		service.field = __clientTime
+		data[__clientTime.tag] = service
+		
+	var data = {}
+	
+	var __shooterId: PBField
+	func has_shooterId() -> bool:
+		if __shooterId.value != null:
+			return true
+		return false
+	func get_shooterId() -> String:
+		return __shooterId.value
+	func clear_shooterId() -> void:
+		data[1].state = PB_SERVICE_STATE.UNFILLED
+		__shooterId.value = DEFAULT_VALUES_3[PB_DATA_TYPE.STRING]
+	func set_shooterId(value : String) -> void:
+		__shooterId.value = value
+	
+	var __dirX: PBField
+	func has_dirX() -> bool:
+		if __dirX.value != null:
+			return true
+		return false
+	func get_dirX() -> int:
+		return __dirX.value
+	func clear_dirX() -> void:
+		data[2].state = PB_SERVICE_STATE.UNFILLED
+		__dirX.value = DEFAULT_VALUES_3[PB_DATA_TYPE.INT32]
+	func set_dirX(value : int) -> void:
+		__dirX.value = value
+	
+	var __dirY: PBField
+	func has_dirY() -> bool:
+		if __dirY.value != null:
+			return true
+		return false
+	func get_dirY() -> int:
+		return __dirY.value
+	func clear_dirY() -> void:
+		data[3].state = PB_SERVICE_STATE.UNFILLED
+		__dirY.value = DEFAULT_VALUES_3[PB_DATA_TYPE.INT32]
+	func set_dirY(value : int) -> void:
+		__dirY.value = value
+	
+	var __dirZ: PBField
+	func has_dirZ() -> bool:
+		if __dirZ.value != null:
+			return true
+		return false
+	func get_dirZ() -> int:
+		return __dirZ.value
+	func clear_dirZ() -> void:
+		data[4].state = PB_SERVICE_STATE.UNFILLED
+		__dirZ.value = DEFAULT_VALUES_3[PB_DATA_TYPE.INT32]
+	func set_dirZ(value : int) -> void:
+		__dirZ.value = value
+	
+	var __shootDist: PBField
+	func has_shootDist() -> bool:
+		if __shootDist.value != null:
+			return true
+		return false
+	func get_shootDist() -> int:
+		return __shootDist.value
+	func clear_shootDist() -> void:
+		data[5].state = PB_SERVICE_STATE.UNFILLED
+		__shootDist.value = DEFAULT_VALUES_3[PB_DATA_TYPE.INT32]
+	func set_shootDist(value : int) -> void:
+		__shootDist.value = value
+	
+	var __clientTime: PBField
+	func has_clientTime() -> bool:
+		if __clientTime.value != null:
+			return true
+		return false
+	func get_clientTime() -> int:
+		return __clientTime.value
+	func clear_clientTime() -> void:
+		data[6].state = PB_SERVICE_STATE.UNFILLED
+		__clientTime.value = DEFAULT_VALUES_3[PB_DATA_TYPE.UINT64]
+	func set_clientTime(value : int) -> void:
+		__clientTime.value = value
+	
+	func _to_string() -> String:
+		return PBPacker.message_to_string(data)
+		
+	func to_bytes() -> PackedByteArray:
+		return PBPacker.pack_message(data)
+		
+	func from_bytes(bytes : PackedByteArray, offset : int = 0, limit : int = -1) -> int:
+		var cur_limit = bytes.size()
+		if limit != -1:
+			cur_limit = limit
+		var result = PBPacker.unpack_message(data, bytes, offset, cur_limit)
+		if result == cur_limit:
+			if PBPacker.check_required(data):
+				if limit == -1:
+					return PB_ERR.NO_ERRORS
+			else:
+				return PB_ERR.REQUIRED_FIELDS
+		elif limit == -1 && result > 0:
+			return PB_ERR.PARSE_INCOMPLETE
+		return result
+	
+class ProtoCSResMap3DShoot:
+	func _init():
+		var service
+		
+		__ret = PBField.new("ret", PB_DATA_TYPE.INT32, PB_RULE.OPTIONAL, 1, true, DEFAULT_VALUES_3[PB_DATA_TYPE.INT32])
+		service = PBServiceField.new()
+		service.field = __ret
+		data[__ret.tag] = service
+		
+		__damage = PBField.new("damage", PB_DATA_TYPE.INT32, PB_RULE.OPTIONAL, 2, true, DEFAULT_VALUES_3[PB_DATA_TYPE.INT32])
+		service = PBServiceField.new()
+		service.field = __damage
+		data[__damage.tag] = service
+		
+	var data = {}
+	
+	var __ret: PBField
+	func has_ret() -> bool:
+		if __ret.value != null:
+			return true
+		return false
+	func get_ret() -> int:
+		return __ret.value
+	func clear_ret() -> void:
+		data[1].state = PB_SERVICE_STATE.UNFILLED
+		__ret.value = DEFAULT_VALUES_3[PB_DATA_TYPE.INT32]
+	func set_ret(value : int) -> void:
+		__ret.value = value
+	
+	var __damage: PBField
+	func has_damage() -> bool:
+		if __damage.value != null:
+			return true
+		return false
+	func get_damage() -> int:
+		return __damage.value
+	func clear_damage() -> void:
+		data[2].state = PB_SERVICE_STATE.UNFILLED
+		__damage.value = DEFAULT_VALUES_3[PB_DATA_TYPE.INT32]
+	func set_damage(value : int) -> void:
+		__damage.value = value
+	
+	func _to_string() -> String:
+		return PBPacker.message_to_string(data)
+		
+	func to_bytes() -> PackedByteArray:
+		return PBPacker.pack_message(data)
+		
+	func from_bytes(bytes : PackedByteArray, offset : int = 0, limit : int = -1) -> int:
+		var cur_limit = bytes.size()
+		if limit != -1:
+			cur_limit = limit
+		var result = PBPacker.unpack_message(data, bytes, offset, cur_limit)
+		if result == cur_limit:
+			if PBPacker.check_required(data):
+				if limit == -1:
+					return PB_ERR.NO_ERRORS
+			else:
+				return PB_ERR.REQUIRED_FIELDS
+		elif limit == -1 && result > 0:
+			return PB_ERR.PARSE_INCOMPLETE
+		return result
+	
+class ProtoCSMap3DNotifyBullet:
+	func _init():
+		var service
+		
+		__bulletId = PBField.new("bulletId", PB_DATA_TYPE.STRING, PB_RULE.OPTIONAL, 1, true, DEFAULT_VALUES_3[PB_DATA_TYPE.STRING])
+		service = PBServiceField.new()
+		service.field = __bulletId
+		data[__bulletId.tag] = service
+		
+		__shooterId = PBField.new("shooterId", PB_DATA_TYPE.STRING, PB_RULE.OPTIONAL, 2, true, DEFAULT_VALUES_3[PB_DATA_TYPE.STRING])
+		service = PBServiceField.new()
+		service.field = __shooterId
+		data[__shooterId.tag] = service
+		
+		__x = PBField.new("x", PB_DATA_TYPE.INT32, PB_RULE.OPTIONAL, 3, true, DEFAULT_VALUES_3[PB_DATA_TYPE.INT32])
+		service = PBServiceField.new()
+		service.field = __x
+		data[__x.tag] = service
+		
+		__y = PBField.new("y", PB_DATA_TYPE.INT32, PB_RULE.OPTIONAL, 4, true, DEFAULT_VALUES_3[PB_DATA_TYPE.INT32])
+		service = PBServiceField.new()
+		service.field = __y
+		data[__y.tag] = service
+		
+		__z = PBField.new("z", PB_DATA_TYPE.INT32, PB_RULE.OPTIONAL, 5, true, DEFAULT_VALUES_3[PB_DATA_TYPE.INT32])
+		service = PBServiceField.new()
+		service.field = __z
+		data[__z.tag] = service
+		
+		__dirX = PBField.new("dirX", PB_DATA_TYPE.INT32, PB_RULE.OPTIONAL, 6, true, DEFAULT_VALUES_3[PB_DATA_TYPE.INT32])
+		service = PBServiceField.new()
+		service.field = __dirX
+		data[__dirX.tag] = service
+		
+		__dirY = PBField.new("dirY", PB_DATA_TYPE.INT32, PB_RULE.OPTIONAL, 7, true, DEFAULT_VALUES_3[PB_DATA_TYPE.INT32])
+		service = PBServiceField.new()
+		service.field = __dirY
+		data[__dirY.tag] = service
+		
+		__dirZ = PBField.new("dirZ", PB_DATA_TYPE.INT32, PB_RULE.OPTIONAL, 8, true, DEFAULT_VALUES_3[PB_DATA_TYPE.INT32])
+		service = PBServiceField.new()
+		service.field = __dirZ
+		data[__dirZ.tag] = service
+		
+		__lifeTime = PBField.new("lifeTime", PB_DATA_TYPE.UINT64, PB_RULE.OPTIONAL, 9, true, DEFAULT_VALUES_3[PB_DATA_TYPE.UINT64])
+		service = PBServiceField.new()
+		service.field = __lifeTime
+		data[__lifeTime.tag] = service
+		
+		__spawnTime = PBField.new("spawnTime", PB_DATA_TYPE.UINT64, PB_RULE.OPTIONAL, 10, true, DEFAULT_VALUES_3[PB_DATA_TYPE.UINT64])
+		service = PBServiceField.new()
+		service.field = __spawnTime
+		data[__spawnTime.tag] = service
+		
+	var data = {}
+	
+	var __bulletId: PBField
+	func has_bulletId() -> bool:
+		if __bulletId.value != null:
+			return true
+		return false
+	func get_bulletId() -> String:
+		return __bulletId.value
+	func clear_bulletId() -> void:
+		data[1].state = PB_SERVICE_STATE.UNFILLED
+		__bulletId.value = DEFAULT_VALUES_3[PB_DATA_TYPE.STRING]
+	func set_bulletId(value : String) -> void:
+		__bulletId.value = value
+	
+	var __shooterId: PBField
+	func has_shooterId() -> bool:
+		if __shooterId.value != null:
+			return true
+		return false
+	func get_shooterId() -> String:
+		return __shooterId.value
+	func clear_shooterId() -> void:
+		data[2].state = PB_SERVICE_STATE.UNFILLED
+		__shooterId.value = DEFAULT_VALUES_3[PB_DATA_TYPE.STRING]
+	func set_shooterId(value : String) -> void:
+		__shooterId.value = value
+	
+	var __x: PBField
+	func has_x() -> bool:
+		if __x.value != null:
+			return true
+		return false
+	func get_x() -> int:
+		return __x.value
+	func clear_x() -> void:
+		data[3].state = PB_SERVICE_STATE.UNFILLED
+		__x.value = DEFAULT_VALUES_3[PB_DATA_TYPE.INT32]
+	func set_x(value : int) -> void:
+		__x.value = value
+	
+	var __y: PBField
+	func has_y() -> bool:
+		if __y.value != null:
+			return true
+		return false
+	func get_y() -> int:
+		return __y.value
+	func clear_y() -> void:
+		data[4].state = PB_SERVICE_STATE.UNFILLED
+		__y.value = DEFAULT_VALUES_3[PB_DATA_TYPE.INT32]
+	func set_y(value : int) -> void:
+		__y.value = value
+	
+	var __z: PBField
+	func has_z() -> bool:
+		if __z.value != null:
+			return true
+		return false
+	func get_z() -> int:
+		return __z.value
+	func clear_z() -> void:
+		data[5].state = PB_SERVICE_STATE.UNFILLED
+		__z.value = DEFAULT_VALUES_3[PB_DATA_TYPE.INT32]
+	func set_z(value : int) -> void:
+		__z.value = value
+	
+	var __dirX: PBField
+	func has_dirX() -> bool:
+		if __dirX.value != null:
+			return true
+		return false
+	func get_dirX() -> int:
+		return __dirX.value
+	func clear_dirX() -> void:
+		data[6].state = PB_SERVICE_STATE.UNFILLED
+		__dirX.value = DEFAULT_VALUES_3[PB_DATA_TYPE.INT32]
+	func set_dirX(value : int) -> void:
+		__dirX.value = value
+	
+	var __dirY: PBField
+	func has_dirY() -> bool:
+		if __dirY.value != null:
+			return true
+		return false
+	func get_dirY() -> int:
+		return __dirY.value
+	func clear_dirY() -> void:
+		data[7].state = PB_SERVICE_STATE.UNFILLED
+		__dirY.value = DEFAULT_VALUES_3[PB_DATA_TYPE.INT32]
+	func set_dirY(value : int) -> void:
+		__dirY.value = value
+	
+	var __dirZ: PBField
+	func has_dirZ() -> bool:
+		if __dirZ.value != null:
+			return true
+		return false
+	func get_dirZ() -> int:
+		return __dirZ.value
+	func clear_dirZ() -> void:
+		data[8].state = PB_SERVICE_STATE.UNFILLED
+		__dirZ.value = DEFAULT_VALUES_3[PB_DATA_TYPE.INT32]
+	func set_dirZ(value : int) -> void:
+		__dirZ.value = value
+	
+	var __lifeTime: PBField
+	func has_lifeTime() -> bool:
+		if __lifeTime.value != null:
+			return true
+		return false
+	func get_lifeTime() -> int:
+		return __lifeTime.value
+	func clear_lifeTime() -> void:
+		data[9].state = PB_SERVICE_STATE.UNFILLED
+		__lifeTime.value = DEFAULT_VALUES_3[PB_DATA_TYPE.UINT64]
+	func set_lifeTime(value : int) -> void:
+		__lifeTime.value = value
+	
+	var __spawnTime: PBField
+	func has_spawnTime() -> bool:
+		if __spawnTime.value != null:
+			return true
+		return false
+	func get_spawnTime() -> int:
+		return __spawnTime.value
+	func clear_spawnTime() -> void:
+		data[10].state = PB_SERVICE_STATE.UNFILLED
+		__spawnTime.value = DEFAULT_VALUES_3[PB_DATA_TYPE.UINT64]
+	func set_spawnTime(value : int) -> void:
+		__spawnTime.value = value
+	
+	func _to_string() -> String:
+		return PBPacker.message_to_string(data)
+		
+	func to_bytes() -> PackedByteArray:
+		return PBPacker.pack_message(data)
+		
+	func from_bytes(bytes : PackedByteArray, offset : int = 0, limit : int = -1) -> int:
+		var cur_limit = bytes.size()
+		if limit != -1:
+			cur_limit = limit
+		var result = PBPacker.unpack_message(data, bytes, offset, cur_limit)
+		if result == cur_limit:
+			if PBPacker.check_required(data):
+				if limit == -1:
+					return PB_ERR.NO_ERRORS
+			else:
+				return PB_ERR.REQUIRED_FIELDS
+		elif limit == -1 && result > 0:
+			return PB_ERR.PARSE_INCOMPLETE
+		return result
+	
+class ProtoCSMap3DNotifyHitPlayer:
+	func _init():
+		var service
+		
+		__bulletId = PBField.new("bulletId", PB_DATA_TYPE.STRING, PB_RULE.OPTIONAL, 1, true, DEFAULT_VALUES_3[PB_DATA_TYPE.STRING])
+		service = PBServiceField.new()
+		service.field = __bulletId
+		data[__bulletId.tag] = service
+		
+		__targetId = PBField.new("targetId", PB_DATA_TYPE.STRING, PB_RULE.OPTIONAL, 2, true, DEFAULT_VALUES_3[PB_DATA_TYPE.STRING])
+		service = PBServiceField.new()
+		service.field = __targetId
+		data[__targetId.tag] = service
+		
+		__damage = PBField.new("damage", PB_DATA_TYPE.INT32, PB_RULE.OPTIONAL, 3, true, DEFAULT_VALUES_3[PB_DATA_TYPE.INT32])
+		service = PBServiceField.new()
+		service.field = __damage
+		data[__damage.tag] = service
+		
+		__targetX = PBField.new("targetX", PB_DATA_TYPE.INT32, PB_RULE.OPTIONAL, 4, true, DEFAULT_VALUES_3[PB_DATA_TYPE.INT32])
+		service = PBServiceField.new()
+		service.field = __targetX
+		data[__targetX.tag] = service
+		
+		__targetY = PBField.new("targetY", PB_DATA_TYPE.INT32, PB_RULE.OPTIONAL, 5, true, DEFAULT_VALUES_3[PB_DATA_TYPE.INT32])
+		service = PBServiceField.new()
+		service.field = __targetY
+		data[__targetY.tag] = service
+		
+		__targetZ = PBField.new("targetZ", PB_DATA_TYPE.INT32, PB_RULE.OPTIONAL, 6, true, DEFAULT_VALUES_3[PB_DATA_TYPE.INT32])
+		service = PBServiceField.new()
+		service.field = __targetZ
+		data[__targetZ.tag] = service
+		
+	var data = {}
+	
+	var __bulletId: PBField
+	func has_bulletId() -> bool:
+		if __bulletId.value != null:
+			return true
+		return false
+	func get_bulletId() -> String:
+		return __bulletId.value
+	func clear_bulletId() -> void:
+		data[1].state = PB_SERVICE_STATE.UNFILLED
+		__bulletId.value = DEFAULT_VALUES_3[PB_DATA_TYPE.STRING]
+	func set_bulletId(value : String) -> void:
+		__bulletId.value = value
+	
+	var __targetId: PBField
+	func has_targetId() -> bool:
+		if __targetId.value != null:
+			return true
+		return false
+	func get_targetId() -> String:
+		return __targetId.value
+	func clear_targetId() -> void:
+		data[2].state = PB_SERVICE_STATE.UNFILLED
+		__targetId.value = DEFAULT_VALUES_3[PB_DATA_TYPE.STRING]
+	func set_targetId(value : String) -> void:
+		__targetId.value = value
+	
+	var __damage: PBField
+	func has_damage() -> bool:
+		if __damage.value != null:
+			return true
+		return false
+	func get_damage() -> int:
+		return __damage.value
+	func clear_damage() -> void:
+		data[3].state = PB_SERVICE_STATE.UNFILLED
+		__damage.value = DEFAULT_VALUES_3[PB_DATA_TYPE.INT32]
+	func set_damage(value : int) -> void:
+		__damage.value = value
+	
+	var __targetX: PBField
+	func has_targetX() -> bool:
+		if __targetX.value != null:
+			return true
+		return false
+	func get_targetX() -> int:
+		return __targetX.value
+	func clear_targetX() -> void:
+		data[4].state = PB_SERVICE_STATE.UNFILLED
+		__targetX.value = DEFAULT_VALUES_3[PB_DATA_TYPE.INT32]
+	func set_targetX(value : int) -> void:
+		__targetX.value = value
+	
+	var __targetY: PBField
+	func has_targetY() -> bool:
+		if __targetY.value != null:
+			return true
+		return false
+	func get_targetY() -> int:
+		return __targetY.value
+	func clear_targetY() -> void:
+		data[5].state = PB_SERVICE_STATE.UNFILLED
+		__targetY.value = DEFAULT_VALUES_3[PB_DATA_TYPE.INT32]
+	func set_targetY(value : int) -> void:
+		__targetY.value = value
+	
+	var __targetZ: PBField
+	func has_targetZ() -> bool:
+		if __targetZ.value != null:
+			return true
+		return false
+	func get_targetZ() -> int:
+		return __targetZ.value
+	func clear_targetZ() -> void:
+		data[6].state = PB_SERVICE_STATE.UNFILLED
+		__targetZ.value = DEFAULT_VALUES_3[PB_DATA_TYPE.INT32]
+	func set_targetZ(value : int) -> void:
+		__targetZ.value = value
+	
+	func _to_string() -> String:
+		return PBPacker.message_to_string(data)
+		
+	func to_bytes() -> PackedByteArray:
+		return PBPacker.pack_message(data)
+		
+	func from_bytes(bytes : PackedByteArray, offset : int = 0, limit : int = -1) -> int:
+		var cur_limit = bytes.size()
+		if limit != -1:
+			cur_limit = limit
+		var result = PBPacker.unpack_message(data, bytes, offset, cur_limit)
+		if result == cur_limit:
+			if PBPacker.check_required(data):
+				if limit == -1:
+					return PB_ERR.NO_ERRORS
+			else:
+				return PB_ERR.REQUIRED_FIELDS
+		elif limit == -1 && result > 0:
+			return PB_ERR.PARSE_INCOMPLETE
+		return result
+	
+class ProtoCSMap3DNotifyPlayerHurt:
+	func _init():
+		var service
+		
+		__targetId = PBField.new("targetId", PB_DATA_TYPE.STRING, PB_RULE.OPTIONAL, 1, true, DEFAULT_VALUES_3[PB_DATA_TYPE.STRING])
+		service = PBServiceField.new()
+		service.field = __targetId
+		data[__targetId.tag] = service
+		
+		__hp = PBField.new("hp", PB_DATA_TYPE.INT32, PB_RULE.OPTIONAL, 2, true, DEFAULT_VALUES_3[PB_DATA_TYPE.INT32])
+		service = PBServiceField.new()
+		service.field = __hp
+		data[__hp.tag] = service
+		
+		__maxHp = PBField.new("maxHp", PB_DATA_TYPE.INT32, PB_RULE.OPTIONAL, 3, true, DEFAULT_VALUES_3[PB_DATA_TYPE.INT32])
+		service = PBServiceField.new()
+		service.field = __maxHp
+		data[__maxHp.tag] = service
+		
+		__damage = PBField.new("damage", PB_DATA_TYPE.INT32, PB_RULE.OPTIONAL, 4, true, DEFAULT_VALUES_3[PB_DATA_TYPE.INT32])
+		service = PBServiceField.new()
+		service.field = __damage
+		data[__damage.tag] = service
+		
+		__x = PBField.new("x", PB_DATA_TYPE.INT32, PB_RULE.OPTIONAL, 5, true, DEFAULT_VALUES_3[PB_DATA_TYPE.INT32])
+		service = PBServiceField.new()
+		service.field = __x
+		data[__x.tag] = service
+		
+		__y = PBField.new("y", PB_DATA_TYPE.INT32, PB_RULE.OPTIONAL, 6, true, DEFAULT_VALUES_3[PB_DATA_TYPE.INT32])
+		service = PBServiceField.new()
+		service.field = __y
+		data[__y.tag] = service
+		
+		__z = PBField.new("z", PB_DATA_TYPE.INT32, PB_RULE.OPTIONAL, 7, true, DEFAULT_VALUES_3[PB_DATA_TYPE.INT32])
+		service = PBServiceField.new()
+		service.field = __z
+		data[__z.tag] = service
+		
+	var data = {}
+	
+	var __targetId: PBField
+	func has_targetId() -> bool:
+		if __targetId.value != null:
+			return true
+		return false
+	func get_targetId() -> String:
+		return __targetId.value
+	func clear_targetId() -> void:
+		data[1].state = PB_SERVICE_STATE.UNFILLED
+		__targetId.value = DEFAULT_VALUES_3[PB_DATA_TYPE.STRING]
+	func set_targetId(value : String) -> void:
+		__targetId.value = value
+	
+	var __hp: PBField
+	func has_hp() -> bool:
+		if __hp.value != null:
+			return true
+		return false
+	func get_hp() -> int:
+		return __hp.value
+	func clear_hp() -> void:
+		data[2].state = PB_SERVICE_STATE.UNFILLED
+		__hp.value = DEFAULT_VALUES_3[PB_DATA_TYPE.INT32]
+	func set_hp(value : int) -> void:
+		__hp.value = value
+	
+	var __maxHp: PBField
+	func has_maxHp() -> bool:
+		if __maxHp.value != null:
+			return true
+		return false
+	func get_maxHp() -> int:
+		return __maxHp.value
+	func clear_maxHp() -> void:
+		data[3].state = PB_SERVICE_STATE.UNFILLED
+		__maxHp.value = DEFAULT_VALUES_3[PB_DATA_TYPE.INT32]
+	func set_maxHp(value : int) -> void:
+		__maxHp.value = value
+	
+	var __damage: PBField
+	func has_damage() -> bool:
+		if __damage.value != null:
+			return true
+		return false
+	func get_damage() -> int:
+		return __damage.value
+	func clear_damage() -> void:
+		data[4].state = PB_SERVICE_STATE.UNFILLED
+		__damage.value = DEFAULT_VALUES_3[PB_DATA_TYPE.INT32]
+	func set_damage(value : int) -> void:
+		__damage.value = value
+	
+	var __x: PBField
+	func has_x() -> bool:
+		if __x.value != null:
+			return true
+		return false
+	func get_x() -> int:
+		return __x.value
+	func clear_x() -> void:
+		data[5].state = PB_SERVICE_STATE.UNFILLED
+		__x.value = DEFAULT_VALUES_3[PB_DATA_TYPE.INT32]
+	func set_x(value : int) -> void:
+		__x.value = value
+	
+	var __y: PBField
+	func has_y() -> bool:
+		if __y.value != null:
+			return true
+		return false
+	func get_y() -> int:
+		return __y.value
+	func clear_y() -> void:
+		data[6].state = PB_SERVICE_STATE.UNFILLED
+		__y.value = DEFAULT_VALUES_3[PB_DATA_TYPE.INT32]
+	func set_y(value : int) -> void:
+		__y.value = value
+	
+	var __z: PBField
+	func has_z() -> bool:
+		if __z.value != null:
+			return true
+		return false
+	func get_z() -> int:
+		return __z.value
+	func clear_z() -> void:
+		data[7].state = PB_SERVICE_STATE.UNFILLED
+		__z.value = DEFAULT_VALUES_3[PB_DATA_TYPE.INT32]
+	func set_z(value : int) -> void:
+		__z.value = value
+	
+	func _to_string() -> String:
+		return PBPacker.message_to_string(data)
+		
+	func to_bytes() -> PackedByteArray:
+		return PBPacker.pack_message(data)
+		
+	func from_bytes(bytes : PackedByteArray, offset : int = 0, limit : int = -1) -> int:
+		var cur_limit = bytes.size()
+		if limit != -1:
+			cur_limit = limit
+		var result = PBPacker.unpack_message(data, bytes, offset, cur_limit)
+		if result == cur_limit:
+			if PBPacker.check_required(data):
+				if limit == -1:
+					return PB_ERR.NO_ERRORS
+			else:
+				return PB_ERR.REQUIRED_FIELDS
+		elif limit == -1 && result > 0:
+			return PB_ERR.PARSE_INCOMPLETE
+		return result
+	
+class ProtoMap3DBoxData:
+	func _init():
+		var service
+		
+		__x = PBField.new("x", PB_DATA_TYPE.INT32, PB_RULE.OPTIONAL, 1, true, DEFAULT_VALUES_3[PB_DATA_TYPE.INT32])
+		service = PBServiceField.new()
+		service.field = __x
+		data[__x.tag] = service
+		
+		__y = PBField.new("y", PB_DATA_TYPE.INT32, PB_RULE.OPTIONAL, 2, true, DEFAULT_VALUES_3[PB_DATA_TYPE.INT32])
+		service = PBServiceField.new()
+		service.field = __y
+		data[__y.tag] = service
+		
+		__z = PBField.new("z", PB_DATA_TYPE.INT32, PB_RULE.OPTIONAL, 3, true, DEFAULT_VALUES_3[PB_DATA_TYPE.INT32])
+		service = PBServiceField.new()
+		service.field = __z
+		data[__z.tag] = service
+		
+		__w = PBField.new("w", PB_DATA_TYPE.INT32, PB_RULE.OPTIONAL, 4, true, DEFAULT_VALUES_3[PB_DATA_TYPE.INT32])
+		service = PBServiceField.new()
+		service.field = __w
+		data[__w.tag] = service
+		
+		__h = PBField.new("h", PB_DATA_TYPE.INT32, PB_RULE.OPTIONAL, 5, true, DEFAULT_VALUES_3[PB_DATA_TYPE.INT32])
+		service = PBServiceField.new()
+		service.field = __h
+		data[__h.tag] = service
+		
+		__d = PBField.new("d", PB_DATA_TYPE.INT32, PB_RULE.OPTIONAL, 6, true, DEFAULT_VALUES_3[PB_DATA_TYPE.INT32])
+		service = PBServiceField.new()
+		service.field = __d
+		data[__d.tag] = service
+		
+		__color = PBField.new("color", PB_DATA_TYPE.UINT32, PB_RULE.OPTIONAL, 7, true, DEFAULT_VALUES_3[PB_DATA_TYPE.UINT32])
+		service = PBServiceField.new()
+		service.field = __color
+		data[__color.tag] = service
+		
+		__collide = PBField.new("collide", PB_DATA_TYPE.BOOL, PB_RULE.OPTIONAL, 8, true, DEFAULT_VALUES_3[PB_DATA_TYPE.BOOL])
+		service = PBServiceField.new()
+		service.field = __collide
+		data[__collide.tag] = service
+		
+	var data = {}
+	
+	var __x: PBField
+	func has_x() -> bool:
+		if __x.value != null:
+			return true
+		return false
+	func get_x() -> int:
+		return __x.value
+	func clear_x() -> void:
+		data[1].state = PB_SERVICE_STATE.UNFILLED
+		__x.value = DEFAULT_VALUES_3[PB_DATA_TYPE.INT32]
+	func set_x(value : int) -> void:
+		__x.value = value
+	
+	var __y: PBField
+	func has_y() -> bool:
+		if __y.value != null:
+			return true
+		return false
+	func get_y() -> int:
+		return __y.value
+	func clear_y() -> void:
+		data[2].state = PB_SERVICE_STATE.UNFILLED
+		__y.value = DEFAULT_VALUES_3[PB_DATA_TYPE.INT32]
+	func set_y(value : int) -> void:
+		__y.value = value
+	
+	var __z: PBField
+	func has_z() -> bool:
+		if __z.value != null:
+			return true
+		return false
+	func get_z() -> int:
+		return __z.value
+	func clear_z() -> void:
+		data[3].state = PB_SERVICE_STATE.UNFILLED
+		__z.value = DEFAULT_VALUES_3[PB_DATA_TYPE.INT32]
+	func set_z(value : int) -> void:
+		__z.value = value
+	
+	var __w: PBField
+	func has_w() -> bool:
+		if __w.value != null:
+			return true
+		return false
+	func get_w() -> int:
+		return __w.value
+	func clear_w() -> void:
+		data[4].state = PB_SERVICE_STATE.UNFILLED
+		__w.value = DEFAULT_VALUES_3[PB_DATA_TYPE.INT32]
+	func set_w(value : int) -> void:
+		__w.value = value
+	
+	var __h: PBField
+	func has_h() -> bool:
+		if __h.value != null:
+			return true
+		return false
+	func get_h() -> int:
+		return __h.value
+	func clear_h() -> void:
+		data[5].state = PB_SERVICE_STATE.UNFILLED
+		__h.value = DEFAULT_VALUES_3[PB_DATA_TYPE.INT32]
+	func set_h(value : int) -> void:
+		__h.value = value
+	
+	var __d: PBField
+	func has_d() -> bool:
+		if __d.value != null:
+			return true
+		return false
+	func get_d() -> int:
+		return __d.value
+	func clear_d() -> void:
+		data[6].state = PB_SERVICE_STATE.UNFILLED
+		__d.value = DEFAULT_VALUES_3[PB_DATA_TYPE.INT32]
+	func set_d(value : int) -> void:
+		__d.value = value
+	
+	var __color: PBField
+	func has_color() -> bool:
+		if __color.value != null:
+			return true
+		return false
+	func get_color() -> int:
+		return __color.value
+	func clear_color() -> void:
+		data[7].state = PB_SERVICE_STATE.UNFILLED
+		__color.value = DEFAULT_VALUES_3[PB_DATA_TYPE.UINT32]
+	func set_color(value : int) -> void:
+		__color.value = value
+	
+	var __collide: PBField
+	func has_collide() -> bool:
+		if __collide.value != null:
+			return true
+		return false
+	func get_collide() -> bool:
+		return __collide.value
+	func clear_collide() -> void:
+		data[8].state = PB_SERVICE_STATE.UNFILLED
+		__collide.value = DEFAULT_VALUES_3[PB_DATA_TYPE.BOOL]
+	func set_collide(value : bool) -> void:
+		__collide.value = value
+	
+	func _to_string() -> String:
+		return PBPacker.message_to_string(data)
+		
+	func to_bytes() -> PackedByteArray:
+		return PBPacker.pack_message(data)
+		
+	func from_bytes(bytes : PackedByteArray, offset : int = 0, limit : int = -1) -> int:
+		var cur_limit = bytes.size()
+		if limit != -1:
+			cur_limit = limit
+		var result = PBPacker.unpack_message(data, bytes, offset, cur_limit)
+		if result == cur_limit:
+			if PBPacker.check_required(data):
+				if limit == -1:
+					return PB_ERR.NO_ERRORS
+			else:
+				return PB_ERR.REQUIRED_FIELDS
+		elif limit == -1 && result > 0:
+			return PB_ERR.PARSE_INCOMPLETE
+		return result
+	
+class ProtoCSMap3DNotifyMapData:
+	func _init():
+		var service
+		
+		__mapId = PBField.new("mapId", PB_DATA_TYPE.UINT32, PB_RULE.OPTIONAL, 1, true, DEFAULT_VALUES_3[PB_DATA_TYPE.UINT32])
+		service = PBServiceField.new()
+		service.field = __mapId
+		data[__mapId.tag] = service
+		
+		__name = PBField.new("name", PB_DATA_TYPE.STRING, PB_RULE.OPTIONAL, 2, true, DEFAULT_VALUES_3[PB_DATA_TYPE.STRING])
+		service = PBServiceField.new()
+		service.field = __name
+		data[__name.tag] = service
+		
+		__groundY = PBField.new("groundY", PB_DATA_TYPE.INT32, PB_RULE.OPTIONAL, 3, true, DEFAULT_VALUES_3[PB_DATA_TYPE.INT32])
+		service = PBServiceField.new()
+		service.field = __groundY
+		data[__groundY.tag] = service
+		
+		var __boxes_default: Array[ProtoMap3DBoxData] = []
+		__boxes = PBField.new("boxes", PB_DATA_TYPE.MESSAGE, PB_RULE.REPEATED, 4, true, __boxes_default)
+		service = PBServiceField.new()
+		service.field = __boxes
+		service.func_ref = Callable(self, "add_boxes")
+		data[__boxes.tag] = service
+		
+		__centerX = PBField.new("centerX", PB_DATA_TYPE.INT32, PB_RULE.OPTIONAL, 5, true, DEFAULT_VALUES_3[PB_DATA_TYPE.INT32])
+		service = PBServiceField.new()
+		service.field = __centerX
+		data[__centerX.tag] = service
+		
+		__centerZ = PBField.new("centerZ", PB_DATA_TYPE.INT32, PB_RULE.OPTIONAL, 6, true, DEFAULT_VALUES_3[PB_DATA_TYPE.INT32])
+		service = PBServiceField.new()
+		service.field = __centerZ
+		data[__centerZ.tag] = service
+		
+		var __beds_default: Array[ProtoMap3DBedData] = []
+		__beds = PBField.new("beds", PB_DATA_TYPE.MESSAGE, PB_RULE.REPEATED, 7, true, __beds_default)
+		service = PBServiceField.new()
+		service.field = __beds
+		service.func_ref = Callable(self, "add_beds")
+		data[__beds.tag] = service
+		
+	var data = {}
+	
+	var __mapId: PBField
+	func has_mapId() -> bool:
+		if __mapId.value != null:
+			return true
+		return false
+	func get_mapId() -> int:
+		return __mapId.value
+	func clear_mapId() -> void:
+		data[1].state = PB_SERVICE_STATE.UNFILLED
+		__mapId.value = DEFAULT_VALUES_3[PB_DATA_TYPE.UINT32]
+	func set_mapId(value : int) -> void:
+		__mapId.value = value
+	
+	var __name: PBField
+	func has_name() -> bool:
+		if __name.value != null:
+			return true
+		return false
+	func get_name() -> String:
+		return __name.value
+	func clear_name() -> void:
+		data[2].state = PB_SERVICE_STATE.UNFILLED
+		__name.value = DEFAULT_VALUES_3[PB_DATA_TYPE.STRING]
+	func set_name(value : String) -> void:
+		__name.value = value
+	
+	var __groundY: PBField
+	func has_groundY() -> bool:
+		if __groundY.value != null:
+			return true
+		return false
+	func get_groundY() -> int:
+		return __groundY.value
+	func clear_groundY() -> void:
+		data[3].state = PB_SERVICE_STATE.UNFILLED
+		__groundY.value = DEFAULT_VALUES_3[PB_DATA_TYPE.INT32]
+	func set_groundY(value : int) -> void:
+		__groundY.value = value
+	
+	var __boxes: PBField
+	func get_boxes() -> Array[ProtoMap3DBoxData]:
+		return __boxes.value
+	func clear_boxes() -> void:
+		data[4].state = PB_SERVICE_STATE.UNFILLED
+		__boxes.value.clear()
+	func add_boxes() -> ProtoMap3DBoxData:
+		var element = ProtoMap3DBoxData.new()
+		__boxes.value.append(element)
+		return element
+	
+	var __centerX: PBField
+	func has_centerX() -> bool:
+		if __centerX.value != null:
+			return true
+		return false
+	func get_centerX() -> int:
+		return __centerX.value
+	func clear_centerX() -> void:
+		data[5].state = PB_SERVICE_STATE.UNFILLED
+		__centerX.value = DEFAULT_VALUES_3[PB_DATA_TYPE.INT32]
+	func set_centerX(value : int) -> void:
+		__centerX.value = value
+	
+	var __centerZ: PBField
+	func has_centerZ() -> bool:
+		if __centerZ.value != null:
+			return true
+		return false
+	func get_centerZ() -> int:
+		return __centerZ.value
+	func clear_centerZ() -> void:
+		data[6].state = PB_SERVICE_STATE.UNFILLED
+		__centerZ.value = DEFAULT_VALUES_3[PB_DATA_TYPE.INT32]
+	func set_centerZ(value : int) -> void:
+		__centerZ.value = value
+	
+	var __beds: PBField
+	func get_beds() -> Array[ProtoMap3DBedData]:
+		return __beds.value
+	func clear_beds() -> void:
+		data[7].state = PB_SERVICE_STATE.UNFILLED
+		__beds.value.clear()
+	func add_beds() -> ProtoMap3DBedData:
+		var element = ProtoMap3DBedData.new()
+		__beds.value.append(element)
+		return element
+	
+	func _to_string() -> String:
+		return PBPacker.message_to_string(data)
+		
+	func to_bytes() -> PackedByteArray:
+		return PBPacker.pack_message(data)
+		
+	func from_bytes(bytes : PackedByteArray, offset : int = 0, limit : int = -1) -> int:
+		var cur_limit = bytes.size()
+		if limit != -1:
+			cur_limit = limit
+		var result = PBPacker.unpack_message(data, bytes, offset, cur_limit)
+		if result == cur_limit:
+			if PBPacker.check_required(data):
+				if limit == -1:
+					return PB_ERR.NO_ERRORS
+			else:
+				return PB_ERR.REQUIRED_FIELDS
+		elif limit == -1 && result > 0:
+			return PB_ERR.PARSE_INCOMPLETE
+		return result
+	
+class ProtoMap3DBedData:
+	func _init():
+		var service
+		
+		__bedId = PBField.new("bedId", PB_DATA_TYPE.STRING, PB_RULE.OPTIONAL, 1, true, DEFAULT_VALUES_3[PB_DATA_TYPE.STRING])
+		service = PBServiceField.new()
+		service.field = __bedId
+		data[__bedId.tag] = service
+		
+		__x = PBField.new("x", PB_DATA_TYPE.INT32, PB_RULE.OPTIONAL, 2, true, DEFAULT_VALUES_3[PB_DATA_TYPE.INT32])
+		service = PBServiceField.new()
+		service.field = __x
+		data[__x.tag] = service
+		
+		__y = PBField.new("y", PB_DATA_TYPE.INT32, PB_RULE.OPTIONAL, 3, true, DEFAULT_VALUES_3[PB_DATA_TYPE.INT32])
+		service = PBServiceField.new()
+		service.field = __y
+		data[__y.tag] = service
+		
+		__z = PBField.new("z", PB_DATA_TYPE.INT32, PB_RULE.OPTIONAL, 4, true, DEFAULT_VALUES_3[PB_DATA_TYPE.INT32])
+		service = PBServiceField.new()
+		service.field = __z
+		data[__z.tag] = service
+		
+		__w = PBField.new("w", PB_DATA_TYPE.INT32, PB_RULE.OPTIONAL, 5, true, DEFAULT_VALUES_3[PB_DATA_TYPE.INT32])
+		service = PBServiceField.new()
+		service.field = __w
+		data[__w.tag] = service
+		
+		__h = PBField.new("h", PB_DATA_TYPE.INT32, PB_RULE.OPTIONAL, 6, true, DEFAULT_VALUES_3[PB_DATA_TYPE.INT32])
+		service = PBServiceField.new()
+		service.field = __h
+		data[__h.tag] = service
+		
+		__d = PBField.new("d", PB_DATA_TYPE.INT32, PB_RULE.OPTIONAL, 7, true, DEFAULT_VALUES_3[PB_DATA_TYPE.INT32])
+		service = PBServiceField.new()
+		service.field = __d
+		data[__d.tag] = service
+		
+		__rotY = PBField.new("rotY", PB_DATA_TYPE.INT32, PB_RULE.OPTIONAL, 8, true, DEFAULT_VALUES_3[PB_DATA_TYPE.INT32])
+		service = PBServiceField.new()
+		service.field = __rotY
+		data[__rotY.tag] = service
+		
+		__color = PBField.new("color", PB_DATA_TYPE.UINT32, PB_RULE.OPTIONAL, 9, true, DEFAULT_VALUES_3[PB_DATA_TYPE.UINT32])
+		service = PBServiceField.new()
+		service.field = __color
+		data[__color.tag] = service
+		
+	var data = {}
+	
+	var __bedId: PBField
+	func has_bedId() -> bool:
+		if __bedId.value != null:
+			return true
+		return false
+	func get_bedId() -> String:
+		return __bedId.value
+	func clear_bedId() -> void:
+		data[1].state = PB_SERVICE_STATE.UNFILLED
+		__bedId.value = DEFAULT_VALUES_3[PB_DATA_TYPE.STRING]
+	func set_bedId(value : String) -> void:
+		__bedId.value = value
+	
+	var __x: PBField
+	func has_x() -> bool:
+		if __x.value != null:
+			return true
+		return false
+	func get_x() -> int:
+		return __x.value
+	func clear_x() -> void:
+		data[2].state = PB_SERVICE_STATE.UNFILLED
+		__x.value = DEFAULT_VALUES_3[PB_DATA_TYPE.INT32]
+	func set_x(value : int) -> void:
+		__x.value = value
+	
+	var __y: PBField
+	func has_y() -> bool:
+		if __y.value != null:
+			return true
+		return false
+	func get_y() -> int:
+		return __y.value
+	func clear_y() -> void:
+		data[3].state = PB_SERVICE_STATE.UNFILLED
+		__y.value = DEFAULT_VALUES_3[PB_DATA_TYPE.INT32]
+	func set_y(value : int) -> void:
+		__y.value = value
+	
+	var __z: PBField
+	func has_z() -> bool:
+		if __z.value != null:
+			return true
+		return false
+	func get_z() -> int:
+		return __z.value
+	func clear_z() -> void:
+		data[4].state = PB_SERVICE_STATE.UNFILLED
+		__z.value = DEFAULT_VALUES_3[PB_DATA_TYPE.INT32]
+	func set_z(value : int) -> void:
+		__z.value = value
+	
+	var __w: PBField
+	func has_w() -> bool:
+		if __w.value != null:
+			return true
+		return false
+	func get_w() -> int:
+		return __w.value
+	func clear_w() -> void:
+		data[5].state = PB_SERVICE_STATE.UNFILLED
+		__w.value = DEFAULT_VALUES_3[PB_DATA_TYPE.INT32]
+	func set_w(value : int) -> void:
+		__w.value = value
+	
+	var __h: PBField
+	func has_h() -> bool:
+		if __h.value != null:
+			return true
+		return false
+	func get_h() -> int:
+		return __h.value
+	func clear_h() -> void:
+		data[6].state = PB_SERVICE_STATE.UNFILLED
+		__h.value = DEFAULT_VALUES_3[PB_DATA_TYPE.INT32]
+	func set_h(value : int) -> void:
+		__h.value = value
+	
+	var __d: PBField
+	func has_d() -> bool:
+		if __d.value != null:
+			return true
+		return false
+	func get_d() -> int:
+		return __d.value
+	func clear_d() -> void:
+		data[7].state = PB_SERVICE_STATE.UNFILLED
+		__d.value = DEFAULT_VALUES_3[PB_DATA_TYPE.INT32]
+	func set_d(value : int) -> void:
+		__d.value = value
+	
+	var __rotY: PBField
+	func has_rotY() -> bool:
+		if __rotY.value != null:
+			return true
+		return false
+	func get_rotY() -> int:
+		return __rotY.value
+	func clear_rotY() -> void:
+		data[8].state = PB_SERVICE_STATE.UNFILLED
+		__rotY.value = DEFAULT_VALUES_3[PB_DATA_TYPE.INT32]
+	func set_rotY(value : int) -> void:
+		__rotY.value = value
+	
+	var __color: PBField
+	func has_color() -> bool:
+		if __color.value != null:
+			return true
+		return false
+	func get_color() -> int:
+		return __color.value
+	func clear_color() -> void:
+		data[9].state = PB_SERVICE_STATE.UNFILLED
+		__color.value = DEFAULT_VALUES_3[PB_DATA_TYPE.UINT32]
+	func set_color(value : int) -> void:
+		__color.value = value
+	
+	func _to_string() -> String:
+		return PBPacker.message_to_string(data)
+		
+	func to_bytes() -> PackedByteArray:
+		return PBPacker.pack_message(data)
+		
+	func from_bytes(bytes : PackedByteArray, offset : int = 0, limit : int = -1) -> int:
+		var cur_limit = bytes.size()
+		if limit != -1:
+			cur_limit = limit
+		var result = PBPacker.unpack_message(data, bytes, offset, cur_limit)
+		if result == cur_limit:
+			if PBPacker.check_required(data):
+				if limit == -1:
+					return PB_ERR.NO_ERRORS
+			else:
+				return PB_ERR.REQUIRED_FIELDS
+		elif limit == -1 && result > 0:
+			return PB_ERR.PARSE_INCOMPLETE
+		return result
+	
+class ProtoCSReqMap3DSleep:
+	func _init():
+		var service
+		
+		__bedId = PBField.new("bedId", PB_DATA_TYPE.STRING, PB_RULE.OPTIONAL, 1, true, DEFAULT_VALUES_3[PB_DATA_TYPE.STRING])
+		service = PBServiceField.new()
+		service.field = __bedId
+		data[__bedId.tag] = service
+		
+		__sleep = PBField.new("sleep", PB_DATA_TYPE.BOOL, PB_RULE.OPTIONAL, 2, true, DEFAULT_VALUES_3[PB_DATA_TYPE.BOOL])
+		service = PBServiceField.new()
+		service.field = __sleep
+		data[__sleep.tag] = service
+		
+	var data = {}
+	
+	var __bedId: PBField
+	func has_bedId() -> bool:
+		if __bedId.value != null:
+			return true
+		return false
+	func get_bedId() -> String:
+		return __bedId.value
+	func clear_bedId() -> void:
+		data[1].state = PB_SERVICE_STATE.UNFILLED
+		__bedId.value = DEFAULT_VALUES_3[PB_DATA_TYPE.STRING]
+	func set_bedId(value : String) -> void:
+		__bedId.value = value
+	
+	var __sleep: PBField
+	func has_sleep() -> bool:
+		if __sleep.value != null:
+			return true
+		return false
+	func get_sleep() -> bool:
+		return __sleep.value
+	func clear_sleep() -> void:
+		data[2].state = PB_SERVICE_STATE.UNFILLED
+		__sleep.value = DEFAULT_VALUES_3[PB_DATA_TYPE.BOOL]
+	func set_sleep(value : bool) -> void:
+		__sleep.value = value
+	
+	func _to_string() -> String:
+		return PBPacker.message_to_string(data)
+		
+	func to_bytes() -> PackedByteArray:
+		return PBPacker.pack_message(data)
+		
+	func from_bytes(bytes : PackedByteArray, offset : int = 0, limit : int = -1) -> int:
+		var cur_limit = bytes.size()
+		if limit != -1:
+			cur_limit = limit
+		var result = PBPacker.unpack_message(data, bytes, offset, cur_limit)
+		if result == cur_limit:
+			if PBPacker.check_required(data):
+				if limit == -1:
+					return PB_ERR.NO_ERRORS
+			else:
+				return PB_ERR.REQUIRED_FIELDS
+		elif limit == -1 && result > 0:
+			return PB_ERR.PARSE_INCOMPLETE
+		return result
+	
+class ProtoCSMap3DNotifySleep:
+	func _init():
+		var service
+		
+		__bedId = PBField.new("bedId", PB_DATA_TYPE.STRING, PB_RULE.OPTIONAL, 1, true, DEFAULT_VALUES_3[PB_DATA_TYPE.STRING])
+		service = PBServiceField.new()
+		service.field = __bedId
+		data[__bedId.tag] = service
+		
+		__userId = PBField.new("userId", PB_DATA_TYPE.STRING, PB_RULE.OPTIONAL, 2, true, DEFAULT_VALUES_3[PB_DATA_TYPE.STRING])
+		service = PBServiceField.new()
+		service.field = __userId
+		data[__userId.tag] = service
+		
+		__sleeping = PBField.new("sleeping", PB_DATA_TYPE.BOOL, PB_RULE.OPTIONAL, 3, true, DEFAULT_VALUES_3[PB_DATA_TYPE.BOOL])
+		service = PBServiceField.new()
+		service.field = __sleeping
+		data[__sleeping.tag] = service
+		
+		__x = PBField.new("x", PB_DATA_TYPE.INT32, PB_RULE.OPTIONAL, 4, true, DEFAULT_VALUES_3[PB_DATA_TYPE.INT32])
+		service = PBServiceField.new()
+		service.field = __x
+		data[__x.tag] = service
+		
+		__y = PBField.new("y", PB_DATA_TYPE.INT32, PB_RULE.OPTIONAL, 5, true, DEFAULT_VALUES_3[PB_DATA_TYPE.INT32])
+		service = PBServiceField.new()
+		service.field = __y
+		data[__y.tag] = service
+		
+		__z = PBField.new("z", PB_DATA_TYPE.INT32, PB_RULE.OPTIONAL, 6, true, DEFAULT_VALUES_3[PB_DATA_TYPE.INT32])
+		service = PBServiceField.new()
+		service.field = __z
+		data[__z.tag] = service
+		
+	var data = {}
+	
+	var __bedId: PBField
+	func has_bedId() -> bool:
+		if __bedId.value != null:
+			return true
+		return false
+	func get_bedId() -> String:
+		return __bedId.value
+	func clear_bedId() -> void:
+		data[1].state = PB_SERVICE_STATE.UNFILLED
+		__bedId.value = DEFAULT_VALUES_3[PB_DATA_TYPE.STRING]
+	func set_bedId(value : String) -> void:
+		__bedId.value = value
+	
+	var __userId: PBField
+	func has_userId() -> bool:
+		if __userId.value != null:
+			return true
+		return false
+	func get_userId() -> String:
+		return __userId.value
+	func clear_userId() -> void:
+		data[2].state = PB_SERVICE_STATE.UNFILLED
+		__userId.value = DEFAULT_VALUES_3[PB_DATA_TYPE.STRING]
+	func set_userId(value : String) -> void:
+		__userId.value = value
+	
+	var __sleeping: PBField
+	func has_sleeping() -> bool:
+		if __sleeping.value != null:
+			return true
+		return false
+	func get_sleeping() -> bool:
+		return __sleeping.value
+	func clear_sleeping() -> void:
+		data[3].state = PB_SERVICE_STATE.UNFILLED
+		__sleeping.value = DEFAULT_VALUES_3[PB_DATA_TYPE.BOOL]
+	func set_sleeping(value : bool) -> void:
+		__sleeping.value = value
+	
+	var __x: PBField
+	func has_x() -> bool:
+		if __x.value != null:
+			return true
+		return false
+	func get_x() -> int:
+		return __x.value
+	func clear_x() -> void:
+		data[4].state = PB_SERVICE_STATE.UNFILLED
+		__x.value = DEFAULT_VALUES_3[PB_DATA_TYPE.INT32]
+	func set_x(value : int) -> void:
+		__x.value = value
+	
+	var __y: PBField
+	func has_y() -> bool:
+		if __y.value != null:
+			return true
+		return false
+	func get_y() -> int:
+		return __y.value
+	func clear_y() -> void:
+		data[5].state = PB_SERVICE_STATE.UNFILLED
+		__y.value = DEFAULT_VALUES_3[PB_DATA_TYPE.INT32]
+	func set_y(value : int) -> void:
+		__y.value = value
+	
+	var __z: PBField
+	func has_z() -> bool:
+		if __z.value != null:
+			return true
+		return false
+	func get_z() -> int:
+		return __z.value
+	func clear_z() -> void:
+		data[6].state = PB_SERVICE_STATE.UNFILLED
+		__z.value = DEFAULT_VALUES_3[PB_DATA_TYPE.INT32]
+	func set_z(value : int) -> void:
+		__z.value = value
+	
+	func _to_string() -> String:
+		return PBPacker.message_to_string(data)
+		
+	func to_bytes() -> PackedByteArray:
+		return PBPacker.pack_message(data)
+		
+	func from_bytes(bytes : PackedByteArray, offset : int = 0, limit : int = -1) -> int:
+		var cur_limit = bytes.size()
+		if limit != -1:
+			cur_limit = limit
+		var result = PBPacker.unpack_message(data, bytes, offset, cur_limit)
+		if result == cur_limit:
+			if PBPacker.check_required(data):
+				if limit == -1:
+					return PB_ERR.NO_ERRORS
+			else:
+				return PB_ERR.REQUIRED_FIELDS
+		elif limit == -1 && result > 0:
+			return PB_ERR.PARSE_INCOMPLETE
+		return result
+	
+class ProtoCSMap3DNotifyBulletWallHit:
+	func _init():
+		var service
+		
+		__bulletId = PBField.new("bulletId", PB_DATA_TYPE.STRING, PB_RULE.OPTIONAL, 1, true, DEFAULT_VALUES_3[PB_DATA_TYPE.STRING])
+		service = PBServiceField.new()
+		service.field = __bulletId
+		data[__bulletId.tag] = service
+		
+		__shooterId = PBField.new("shooterId", PB_DATA_TYPE.STRING, PB_RULE.OPTIONAL, 2, true, DEFAULT_VALUES_3[PB_DATA_TYPE.STRING])
+		service = PBServiceField.new()
+		service.field = __shooterId
+		data[__shooterId.tag] = service
+		
+		__x = PBField.new("x", PB_DATA_TYPE.INT32, PB_RULE.OPTIONAL, 3, true, DEFAULT_VALUES_3[PB_DATA_TYPE.INT32])
+		service = PBServiceField.new()
+		service.field = __x
+		data[__x.tag] = service
+		
+		__y = PBField.new("y", PB_DATA_TYPE.INT32, PB_RULE.OPTIONAL, 4, true, DEFAULT_VALUES_3[PB_DATA_TYPE.INT32])
+		service = PBServiceField.new()
+		service.field = __y
+		data[__y.tag] = service
+		
+		__z = PBField.new("z", PB_DATA_TYPE.INT32, PB_RULE.OPTIONAL, 5, true, DEFAULT_VALUES_3[PB_DATA_TYPE.INT32])
+		service = PBServiceField.new()
+		service.field = __z
+		data[__z.tag] = service
+		
+	var data = {}
+	
+	var __bulletId: PBField
+	func has_bulletId() -> bool:
+		if __bulletId.value != null:
+			return true
+		return false
+	func get_bulletId() -> String:
+		return __bulletId.value
+	func clear_bulletId() -> void:
+		data[1].state = PB_SERVICE_STATE.UNFILLED
+		__bulletId.value = DEFAULT_VALUES_3[PB_DATA_TYPE.STRING]
+	func set_bulletId(value : String) -> void:
+		__bulletId.value = value
+	
+	var __shooterId: PBField
+	func has_shooterId() -> bool:
+		if __shooterId.value != null:
+			return true
+		return false
+	func get_shooterId() -> String:
+		return __shooterId.value
+	func clear_shooterId() -> void:
+		data[2].state = PB_SERVICE_STATE.UNFILLED
+		__shooterId.value = DEFAULT_VALUES_3[PB_DATA_TYPE.STRING]
+	func set_shooterId(value : String) -> void:
+		__shooterId.value = value
+	
+	var __x: PBField
+	func has_x() -> bool:
+		if __x.value != null:
+			return true
+		return false
+	func get_x() -> int:
+		return __x.value
+	func clear_x() -> void:
+		data[3].state = PB_SERVICE_STATE.UNFILLED
+		__x.value = DEFAULT_VALUES_3[PB_DATA_TYPE.INT32]
+	func set_x(value : int) -> void:
+		__x.value = value
+	
+	var __y: PBField
+	func has_y() -> bool:
+		if __y.value != null:
+			return true
+		return false
+	func get_y() -> int:
+		return __y.value
+	func clear_y() -> void:
+		data[4].state = PB_SERVICE_STATE.UNFILLED
+		__y.value = DEFAULT_VALUES_3[PB_DATA_TYPE.INT32]
+	func set_y(value : int) -> void:
+		__y.value = value
+	
+	var __z: PBField
+	func has_z() -> bool:
+		if __z.value != null:
+			return true
+		return false
+	func get_z() -> int:
+		return __z.value
+	func clear_z() -> void:
+		data[5].state = PB_SERVICE_STATE.UNFILLED
+		__z.value = DEFAULT_VALUES_3[PB_DATA_TYPE.INT32]
+	func set_z(value : int) -> void:
+		__z.value = value
+	
+	func _to_string() -> String:
+		return PBPacker.message_to_string(data)
+		
+	func to_bytes() -> PackedByteArray:
+		return PBPacker.pack_message(data)
+		
+	func from_bytes(bytes : PackedByteArray, offset : int = 0, limit : int = -1) -> int:
+		var cur_limit = bytes.size()
+		if limit != -1:
+			cur_limit = limit
+		var result = PBPacker.unpack_message(data, bytes, offset, cur_limit)
+		if result == cur_limit:
+			if PBPacker.check_required(data):
+				if limit == -1:
+					return PB_ERR.NO_ERRORS
+			else:
+				return PB_ERR.REQUIRED_FIELDS
+		elif limit == -1 && result > 0:
+			return PB_ERR.PARSE_INCOMPLETE
+		return result
+	
+class ProtoCSReqMap3DChat:
+	func _init():
+		var service
+		
+		__msg = PBField.new("msg", PB_DATA_TYPE.STRING, PB_RULE.OPTIONAL, 1, true, DEFAULT_VALUES_3[PB_DATA_TYPE.STRING])
+		service = PBServiceField.new()
+		service.field = __msg
+		data[__msg.tag] = service
+		
+	var data = {}
+	
+	var __msg: PBField
+	func has_msg() -> bool:
+		if __msg.value != null:
+			return true
+		return false
+	func get_msg() -> String:
+		return __msg.value
+	func clear_msg() -> void:
+		data[1].state = PB_SERVICE_STATE.UNFILLED
+		__msg.value = DEFAULT_VALUES_3[PB_DATA_TYPE.STRING]
+	func set_msg(value : String) -> void:
+		__msg.value = value
+	
+	func _to_string() -> String:
+		return PBPacker.message_to_string(data)
+		
+	func to_bytes() -> PackedByteArray:
+		return PBPacker.pack_message(data)
+		
+	func from_bytes(bytes : PackedByteArray, offset : int = 0, limit : int = -1) -> int:
+		var cur_limit = bytes.size()
+		if limit != -1:
+			cur_limit = limit
+		var result = PBPacker.unpack_message(data, bytes, offset, cur_limit)
+		if result == cur_limit:
+			if PBPacker.check_required(data):
+				if limit == -1:
+					return PB_ERR.NO_ERRORS
+			else:
+				return PB_ERR.REQUIRED_FIELDS
+		elif limit == -1 && result > 0:
+			return PB_ERR.PARSE_INCOMPLETE
+		return result
+	
+class ProtoCSMap3DNotifyChat:
+	func _init():
+		var service
+		
+		__senderId = PBField.new("senderId", PB_DATA_TYPE.STRING, PB_RULE.OPTIONAL, 1, true, DEFAULT_VALUES_3[PB_DATA_TYPE.STRING])
+		service = PBServiceField.new()
+		service.field = __senderId
+		data[__senderId.tag] = service
+		
+		__msg = PBField.new("msg", PB_DATA_TYPE.STRING, PB_RULE.OPTIONAL, 2, true, DEFAULT_VALUES_3[PB_DATA_TYPE.STRING])
+		service = PBServiceField.new()
+		service.field = __msg
+		data[__msg.tag] = service
+		
+	var data = {}
+	
+	var __senderId: PBField
+	func has_senderId() -> bool:
+		if __senderId.value != null:
+			return true
+		return false
+	func get_senderId() -> String:
+		return __senderId.value
+	func clear_senderId() -> void:
+		data[1].state = PB_SERVICE_STATE.UNFILLED
+		__senderId.value = DEFAULT_VALUES_3[PB_DATA_TYPE.STRING]
+	func set_senderId(value : String) -> void:
+		__senderId.value = value
+	
+	var __msg: PBField
+	func has_msg() -> bool:
+		if __msg.value != null:
+			return true
+		return false
+	func get_msg() -> String:
+		return __msg.value
+	func clear_msg() -> void:
+		data[2].state = PB_SERVICE_STATE.UNFILLED
+		__msg.value = DEFAULT_VALUES_3[PB_DATA_TYPE.STRING]
+	func set_msg(value : String) -> void:
+		__msg.value = value
 	
 	func _to_string() -> String:
 		return PBPacker.message_to_string(data)

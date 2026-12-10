@@ -1,7 +1,7 @@
 #
 # BSD 3-Clause License
 #
-# Copyright (c) 2018 - 2023, Oleg Malyavkin
+# Copyright (c) 2018 - 2026, Oleg Malyavkin
 # All rights reserved.
 #
 # Redistribution and use in source and binary forms, with or without
@@ -211,44 +211,42 @@ class PBPacker:
 		return bytes
 
 	static func unpack_bytes(bytes : PackedByteArray, index : int, count : int, data_type : int):
-		var value = 0
 		if data_type == PB_DATA_TYPE.FLOAT:
-			var spb : StreamPeerBuffer = StreamPeerBuffer.new()
-			for i in range(index, count + index):
-				spb.put_u8(bytes[i])
-			spb.seek(0)
-			value = spb.get_float()
+			return bytes.decode_float(index)
 		elif data_type == PB_DATA_TYPE.DOUBLE:
-			var spb : StreamPeerBuffer = StreamPeerBuffer.new()
-			for i in range(index, count + index):
-				spb.put_u8(bytes[i])
-			spb.seek(0)
-			value = spb.get_double()
+			return bytes.decode_double(index)
+		elif data_type == PB_DATA_TYPE.FIXED32:
+			return bytes.decode_u32(index)
+		elif data_type == PB_DATA_TYPE.SFIXED32:
+			return bytes.decode_s32(index)
+		elif data_type == PB_DATA_TYPE.FIXED64:
+			return bytes.decode_u64(index)
+		elif data_type == PB_DATA_TYPE.SFIXED64:
+			return bytes.decode_s64(index)
 		else:
-			for i in range(index + count - 1, index - 1, -1):
-				value |= (bytes[i] & 0xFF)
-				if i != index:
-					value <<= 8
-		return value
+			var value : int = 0
+			for i in range(count):
+				value |= bytes[index + i] << (8 * i)
+			return value
 
 	static func unpack_varint(varint_bytes) -> int:
 		var value : int = 0
-		for i in range(varint_bytes.size() - 1, -1, -1):
-			value |= varint_bytes[i] & 0x7F
-			if i != 0:
-				value <<= 7
+		var i: int = varint_bytes.size() - 1
+		while i > -1:
+			value = (value << 7) | (varint_bytes[i] & 0x7F)
+			i -= 1
 		return value
 
 	static func pack_type_tag(type : int, tag : int) -> PackedByteArray:
 		return pack_varint((tag << 3) | type)
 
 	static func isolate_varint(bytes : PackedByteArray, index : int) -> PackedByteArray:
-		var result : PackedByteArray = PackedByteArray()
-		for i in range(index, bytes.size()):
-			result.append(bytes[i])
+		var i: int = index
+		while i <= index + 10 && i < bytes.size(): # Protobuf varint max size is 10 bytes
 			if !(bytes[i] & 0x80):
-				break
-		return result
+				return bytes.slice(index, i + 1)
+			i += 1
+		return [] # Unreachable
 
 	static func unpack_type_tag(bytes : PackedByteArray, index : int) -> PBTypeTag:
 		var varint_bytes : PackedByteArray = isolate_varint(bytes, index)
@@ -489,18 +487,14 @@ class PBPacker:
 							else:
 								return offset
 						elif field.type == PB_DATA_TYPE.STRING:
-							var str_bytes : PackedByteArray = PackedByteArray()
-							for i in range(offset, inner_size + offset):
-								str_bytes.append(bytes[i])
+							var str_bytes : PackedByteArray = bytes.slice(offset, inner_size + offset)
 							if field.rule == PB_RULE.REPEATED:
 								field.value.append(str_bytes.get_string_from_utf8())
 							else:
 								field.value = str_bytes.get_string_from_utf8()
 							return offset + inner_size
 						elif field.type == PB_DATA_TYPE.BYTES:
-							var val_bytes : PackedByteArray = PackedByteArray()
-							for i in range(offset, inner_size + offset):
-								val_bytes.append(bytes[i])
+							var val_bytes : PackedByteArray = bytes.slice(offset, inner_size + offset)
 							if field.rule == PB_RULE.REPEATED:
 								field.value.append(val_bytes)
 							else:
@@ -687,44 +681,62 @@ class PBPacker:
 
 
 enum ProtoCmd {
-	PROTO_CMD_CS_REQ_EXAMPLE = 0,
-	PROTO_CMD_CS_RES_EXAMPLE = 1,
-	PROTO_CMD_TUNNEL_MAIN2WORKER_NEW_CLIENT = 2,
-	PROTO_CMD_TUNNEL_PACKAGE = 3,
-	PROTO_CMD_TUNNEL_CLIENT_FORWARD_MESSAGE = 4,
-	PROTO_CMD_TUNNEL_WEBSOCKET_BROADCAST = 5,
-	PROTO_CMD_TUNNEL_WORKER2OTHER_EVENT_NEW_CLIENT_CONNECTION = 6,
-	PROTO_CMD_TUNNEL_OTHER2WORKER_TEST = 7,
-	PROTO_CMD_LUA_TEST = 8,
-	PROTO_CMD_IPC_STREAM_AUTH_HANDSHAKE = 9,
-	PROOT_CMD_TUNNEL_WORKER2OTHER_LUAVM = 1001,
-	PROTO_CMD_TUNNEL_OTHERLUAVM2WORKERCONN = 1002,
-	PROTO_CMD_TUNNEL_WORKER2OTHER_EVENT_CLOSE_CLIENT_CONNECTION = 1003,
-	PROTO_CMD_TUNNEL_OTHERLUAVM2WORKER_CLOSE_CLIENT_CONNECTION = 1004,
-	PROTO_CMD_CS_REQ_LOGIN = 2001,
-	PROTO_CMD_CS_RES_LOGIN = 2002,
-	PROTO_CMD_CS_MAP_NOTIFY_INIT_DATA = 2003,
-	PROTO_CMD_CS_REQ_MAP_PING = 2004,
-	PROTO_CMD_CS_RES_MAP_PONG = 2005,
-	PROTO_CMD_CS_REQ_MAP_INPUT = 2006,
-	PROTO_CMD_CS_MAP_NOTIFY_STATE_DATA = 2007,
-	PROTO_CMD_CS_MAP_ENTER_REQ = 2008,
-	PROTO_CMD_CS_MAP_ENTER_RES = 2009,
-	PROTO_CMD_CS_MAP_LEAVE_REQ = 2010,
-	PROTO_CMD_CS_MAP_LEAVE_RES = 2011,
-	PROTO_CMD_CS_MAP3D_NOTIFY_INIT_DATA = 2012,
-	PROTO_CMD_CS_REQ_MAP3D_PING = 2013,
-	PROTO_CMD_CS_RES_MAP3D_PONG = 2014,
-	PROTO_CMD_CS_REQ_MAP3D_INPUT = 2015,
-	PROTO_CMD_CS_MAP3D_NOTIFY_STATE_DATA = 2016,
-	PROTO_CMD_CS_MAP3D_ENTER_REQ = 2017,
-	PROTO_CMD_CS_MAP3D_ENTER_RES = 2018,
-	PROTO_CMD_CS_MAP3D_LEAVE_REQ = 2019,
-	PROTO_CMD_CS_MAP3D_LEAVE_RES = 2020
-}
-
-enum ProtoErrCode {
-	OK = 0
+	CS_REQ_EXAMPLE = 0,
+	CS_RES_EXAMPLE = 1,
+	TUNNEL_MAIN2WORKER_NEW_CLIENT = 2,
+	TUNNEL_PACKAGE = 3,
+	TUNNEL_CLIENT_FORWARD_MESSAGE = 4,
+	TUNNEL_WEBSOCKET_BROADCAST = 5,
+	TUNNEL_WORKER2OTHER_EVENT_NEW_CLIENT_CONNECTION = 6,
+	TUNNEL_OTHER2WORKER_TEST = 7,
+	LUA_TEST = 8,
+	IPC_STREAM_AUTH_HANDSHAKE = 9,
+	TUNNEL_WORKER2OTHER_LUAVM = 10,
+	TUNNEL_OTHERLUAVM2WORKERCONN = 11,
+	TUNNEL_WORKER2OTHER_EVENT_CLOSE_CLIENT_CONNECTION = 12,
+	TUNNEL_OTHERLUAVM2WORKER_CLOSE_CLIENT_CONNECTION = 13,
+	UDP_SAFESTOP_REQ = 14,
+	UDP_SAFESTOP_RES = 15,
+	CS_REQ_LOGIN = 2001,
+	CS_RES_LOGIN = 2002,
+	CS_MAP_NOTIFY_INIT_DATA = 2003,
+	CS_REQ_MAP_PING = 2004,
+	CS_RES_MAP_PONG = 2005,
+	CS_REQ_MAP_INPUT = 2006,
+	CS_MAP_NOTIFY_STATE_DATA = 2007,
+	CS_MAP_ENTER_REQ = 2008,
+	CS_MAP_ENTER_RES = 2009,
+	CS_MAP_LEAVE_REQ = 2010,
+	CS_MAP_LEAVE_RES = 2011,
+	CS_MAP3D_NOTIFY_INIT_DATA = 2012,
+	CS_REQ_MAP3D_PING = 2013,
+	CS_RES_MAP3D_PONG = 2014,
+	CS_REQ_MAP3D_INPUT = 2015,
+	CS_MAP3D_NOTIFY_STATE_DATA = 2016,
+	CS_MAP3D_ENTER_REQ = 2017,
+	CS_MAP3D_ENTER_RES = 2018,
+	CS_MAP3D_LEAVE_REQ = 2019,
+	CS_MAP3D_LEAVE_RES = 2020,
+	CS_REQ_MAP3D_SHOOT = 2021,
+	CS_RES_MAP3D_SHOOT = 2022,
+	CS_MAP3D_NOTIFY_BULLET = 2023,
+	CS_MAP3D_NOTIFY_HIT_PLAYER = 2024,
+	CS_MAP3D_NOTIFY_PLAYER_HURT = 2025,
+	CS_MAP3D_NOTIFY_MAP_DATA = 2026,
+	CS_MAP3D_NOTIFY_BULLET_WALL_HIT = 2027,
+	CS_REQ_MAP3D_CHAT = 2028,
+	CS_MAP3D_NOTIFY_CHAT = 2029,
+	CS_REQ_MAP3D_SLEEP = 2030,
+	CS_MAP3D_NOTIFY_SLEEP = 2031,
+	DBSVRGO_WRITE_DBUSERRECORD_REQ = 3000,
+	DBSVRGO_SELECT_DBUSERRECORD_REQ = 3001,
+	DBSVRGO_SELECT_DBUSERRECORD_RES = 3002,
+	CS_REQ_CREATE_USER = 3003,
+	CS_RES_CREATE_USER = 3004,
+	DBSVRGO_INSERT_DBUSERRECORD_REQ = 3005,
+	DBSVRGO_INSERT_DBUSERRECORD_RES = 3006,
+	DBSVRGO_SELECT_DBUSERRECORD_LOGIN_REQ = 3007,
+	DBSVRGO_SELECT_DBUSERRECORD_LOGIN_RES = 3008
 }
 
 ################ USER DATA END #################
