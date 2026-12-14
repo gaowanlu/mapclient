@@ -1,0 +1,218 @@
+[gd_scene load_steps=2 format=3]
+
+[node name="TelemetryBar" type="Control"]
+layout_mode = 3
+anchors_preset = 10
+anchor_right = 1.0
+offset_bottom = 42.0
+grow_horizontal = 2
+mouse_filter = 2
+
+[node name="Bg" type="ColorRect" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+color = Color(0.0235294, 0.0352941, 0.0627451, 0.94)
+mouse_filter = 2
+
+[node name="Border" type="ColorRect" parent="."]
+layout_mode = 1
+anchor_top = 0.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_top = 41.0
+offset_bottom = 42.0
+color = Color(0.560784, 0.65098, 0.784314, 0.16)
+mouse_filter = 2
+
+[node name="Row" type="HBoxContainer" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 10.0
+offset_top = 0.0
+offset_right = -10.0
+offset_bottom = 0.0
+theme_override_constants/separation = 0
+mouse_filter = 2
+
+[node name="Wordmark" type="Label" parent="Row"]
+layout_mode = 2
+custom_minimum_size = Vector2(0, 42)
+theme_override_colors/font_color = Color(0.917647, 0.94902, 1, 1)
+theme_override_font_sizes/font_size = 15
+text = "AVANT"
+mouse_filter = 2
+
+[node name="WordmarkSub" type="Label" parent="Row"]
+layout_mode = 2
+custom_minimum_size = Vector2(0, 42)
+theme_override_colors/font_color = Color(0.435294, 0.913725, 0.690196, 1)
+theme_override_font_sizes/font_size = 9
+text = "MAPSVR·3D"
+mouse_filter = 2
+
+[node name="SepUser" type="VSeparator" parent="Row"]
+layout_mode = 2
+custom_minimum_size = Vector2(2, 0)
+
+[node name="SegConn" type="HBoxContainer" parent="Row"]
+layout_mode = 2
+custom_minimum_size = Vector2(0, 42)
+theme_override_constants/separation = 7
+
+[node name="ConnDot" type="ColorRect" parent="Row/SegConn"]
+layout_mode = 2
+custom_minimum_size = Vector2(7, 7)
+offset_top = 17.0
+offset_bottom = 24.0
+size_flags_vertical = 4
+color = Color(0.227451, 0.27451, 0.34902, 1)
+mouse_filter = 2
+
+[node name="ConnState" type="Label" parent="Row/SegConn"]
+layout_mode = 2
+custom_minimum_size = Vector2(0, 42)
+theme_override_colors/font_color = Color(0.560784, 0.65098, 0.784314, 1)
+theme_override_font_sizes/font_size = 11
+text = "离线"
+mouse_filter = 2
+
+[node name="SepUser2" type="VSeparator" parent="Row"]
+layout_mode = 2
+custom_minimum_size = Vector2(2, 0)
+
+[node name="SegUser" type="HBoxContainer" parent="Row"]
+layout_mode = 2
+custom_minimum_size = Vector2(0, 42)
+theme_override_constants/separation = 7
+
+[node name="TlblUser" type="Label" parent="Row/SegUser"]
+layout_mode = 2
+custom_minimum_size = Vector2(0, 42)
+theme_override_colors/font_color = Color(0.560784, 0.65098, 0.784314, 1)
+theme_override_font_sizes/font_size = 9
+text = "USER"
+mouse_filter = 2
+
+[node name="TvalUser" type="Label" parent="Row/SegUser"]
+layout_mode = 2
+custom_minimum_size = Vector2(0, 42)
+theme_override_colors/font_color = Color(0.862745, 0.909804, 1, 1)
+theme_override_font_sizes/font_size = 11
+text = "—"
+mouse_filter = 2
+
+[node name="SepMap" type="VSeparator" parent="Row"]
+layout_mode = 2
+custom_minimum_size = Vector2(2, 0)
+
+[node name="SegMap" type="HBoxContainer" parent="Row"]
+layout_mode = 2
+custom_minimum_size = Vector2(0, 42)
+theme_override_constants/separation = 7
+
+[node name="TlblMap" type="Label" parent="Row/SegMap"]
+layout_mode = 2
+custom_minimum_size = Vector2(0, 42)
+theme_override_colors/font_color = Color(0.560784, 0.65098, 0.784314, 1)
+theme_override_font_sizes/font_size = 9
+text = "MAP"
+mouse_filter = 2
+
+[node name="TvalMap" type="Label" parent="Row/SegMap"]
+layout_mode = 2
+custom_minimum_size = Vector2(0, 42)
+theme_override_colors/font_color = Color(0.862745, 0.909804, 1, 1)
+theme_override_font_sizes/font_size = 11
+text = "—"
+mouse_filter = 2
+
+[node name="SepSeq" type="VSeparator" parent="Row"]
+layout_mode = 2
+custom_minimum_size = Vector2(2, 0)
+
+[node name="SegSeq" type="HBoxContainer" parent="Row"]
+layout_mode = 2
+custom_minimum_size = Vector2(0, 42)
+theme_override_constants/separation = 7
+
+[node name="TlblSeq" type="Label" parent="Row/SegSeq"]
+layout_mode = 2
+custom_minimum_size = Vector2(0, 42)
+theme_override_colors/font_color = Color(0.560784, 0.65098, 0.784314, 1)
+theme_override_font_sizes/font_size = 9
+text = "SEQ"
+mouse_filter = 2
+
+[node name="TvalSeq" type="Label" parent="Row/SegSeq"]
+layout_mode = 2
+custom_minimum_size = Vector2(0, 42)
+theme_override_colors/font_color = Color(0.862745, 0.909804, 1, 1)
+theme_override_font_sizes/font_size = 11
+text = "0"
+mouse_filter = 2
+
+[node name="SepRtt" type="VSeparator" parent="Row"]
+layout_mode = 2
+custom_minimum_size = Vector2(2, 0)
+
+[node name="SegRtt" type="HBoxContainer" parent="Row"]
+layout_mode = 2
+custom_minimum_size = Vector2(0, 42)
+theme_override_constants/separation = 7
+
+[node name="TlblRtt" type="Label" parent="Row/SegRtt"]
+layout_mode = 2
+custom_minimum_size = Vector2(0, 42)
+theme_override_colors/font_color = Color(0.560784, 0.65098, 0.784314, 1)
+theme_override_font_sizes/font_size = 9
+text = "RTT"
+mouse_filter = 2
+
+[node name="TvalRtt" type="Label" parent="Row/SegRtt"]
+layout_mode = 2
+custom_minimum_size = Vector2(0, 42)
+theme_override_colors/font_color = Color(0.862745, 0.909804, 1, 1)
+theme_override_font_sizes/font_size = 11
+text = "—"
+mouse_filter = 2
+
+[node name="SepOnline" type="VSeparator" parent="Row"]
+layout_mode = 2
+custom_minimum_size = Vector2(2, 0)
+
+[node name="SegOnline" type="HBoxContainer" parent="Row"]
+layout_mode = 2
+custom_minimum_size = Vector2(0, 42)
+theme_override_constants/separation = 7
+
+[node name="TlblOnline" type="Label" parent="Row/SegOnline"]
+layout_mode = 2
+custom_minimum_size = Vector2(0, 42)
+theme_override_colors/font_color = Color(0.560784, 0.65098, 0.784314, 1)
+theme_override_font_sizes/font_size = 9
+text = "在线"
+mouse_filter = 2
+
+[node name="TvalOnline" type="Label" parent="Row/SegOnline"]
+layout_mode = 2
+custom_minimum_size = Vector2(0, 42)
+theme_override_colors/font_color = Color(0.862745, 0.909804, 1, 1)
+theme_override_font_sizes/font_size = 11
+text = "0"
+mouse_filter = 2
+
+[node name="Spacer" type="Control" parent="Row"]
+layout_mode = 2
+size_flags_horizontal = 3
+mouse_filter = 2
+
+[node name="ConsoleTab" type="Button" parent="Row"]
+layout_mode = 2
+custom_minimum_size = Vector2(0, 42)
+theme_override_colors/font_color = Color(0.560784, 0.65098, 0.784314, 1)
+theme_override_font_sizes/font_size = 11
+text = "控制台 ▸"

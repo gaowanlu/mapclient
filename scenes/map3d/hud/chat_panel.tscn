@@ -1,0 +1,49 @@
+[gd_scene load_steps=2 format=3]
+
+[node name="ChatPanel" type="Control"]
+layout_mode = 3
+anchors_preset = 12
+anchor_top = 1.0
+anchor_left = 0.5
+anchor_right = 0.5
+offset_left = -270.0
+offset_top = -220.0
+offset_right = 270.0
+offset_bottom = -52.0
+grow_horizontal = 2
+grow_vertical = 0
+mouse_filter = 2
+
+[node name="VBox" type="VBoxContainer" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+theme_override_constants/separation = 6
+mouse_filter = 2
+
+[node name="ChatLog" type="RichTextLabel" parent="VBox"]
+layout_mode = 2
+custom_minimum_size = Vector2(0, 168)
+size_flags_vertical = 0
+theme_override_font_sizes/normal_font_size = 12
+bbcode_enabled = true
+scroll_following = true
+selection_enabled = false
+mouse_filter = 2
+
+[node name="ChatRow" type="HBoxContainer" parent="VBox"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="ChatInput" type="LineEdit" parent="VBox/ChatRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+placeholder_text = "输入消息，Enter 发送"
+max_length = 120
+
+[node name="ChatSend" type="Button" parent="VBox/ChatRow"]
+layout_mode = 2
+modulate = Color(0.435294, 0.913725, 0.690196, 1)
+custom_minimum_size = Vector2(64, 0)
+text = "发送"

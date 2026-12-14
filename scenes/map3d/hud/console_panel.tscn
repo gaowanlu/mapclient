@@ -1,0 +1,139 @@
+[gd_scene load_steps=2 format=3]
+
+[node name="ConsolePanel" type="Control"]
+layout_mode = 3
+anchors_preset = 11
+anchor_top = 0.0
+anchor_bottom = 1.0
+offset_top = 42.0
+offset_right = 298.0
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="Bg" type="ColorRect" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+color = Color(0.0352941, 0.054902, 0.101961, 0.86)
+mouse_filter = 2
+
+[node name="Border" type="ColorRect" parent="."]
+layout_mode = 1
+anchor_top = 0.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 297.0
+color = Color(0.560784, 0.65098, 0.784314, 0.16)
+mouse_filter = 2
+
+[node name="VBox" type="VBoxContainer" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 14.0
+offset_top = 14.0
+offset_right = -14.0
+offset_bottom = -14.0
+theme_override_constants/separation = 10
+mouse_filter = 2
+
+[node name="FieldUrl" type="VBoxContainer" parent="VBox"]
+layout_mode = 2
+theme_override_constants/separation = 5
+
+[node name="FlblUrl" type="Label" parent="VBox/FieldUrl"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.560784, 0.65098, 0.784314, 1)
+theme_override_font_sizes/font_size = 9
+text = "WebSocket 地址"
+
+[node name="FeditUrl" type="LineEdit" parent="VBox/FieldUrl"]
+layout_mode = 2
+custom_minimum_size = Vector2(0, 33)
+text = "wss://mfavant.duckdns.org:20026"
+placeholder_text = "例如: wss://example.com:8080"
+
+[node name="FieldRow" type="HBoxContainer" parent="VBox"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="FieldUserId" type="VBoxContainer" parent="VBox/FieldRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 5
+
+[node name="FlblUserId" type="Label" parent="VBox/FieldRow/FieldUserId"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.560784, 0.65098, 0.784314, 1)
+theme_override_font_sizes/font_size = 9
+text = "userId"
+
+[node name="FeditUserId" type="LineEdit" parent="VBox/FieldRow/FieldUserId"]
+layout_mode = 2
+custom_minimum_size = Vector2(0, 33)
+text = "1"
+
+[node name="FieldPassword" type="VBoxContainer" parent="VBox/FieldRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 5
+
+[node name="FlblPassword" type="Label" parent="VBox/FieldRow/FieldPassword"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.560784, 0.65098, 0.784314, 1)
+theme_override_font_sizes/font_size = 9
+text = "password"
+
+[node name="FeditPassword" type="LineEdit" parent="VBox/FieldRow/FieldPassword"]
+layout_mode = 2
+custom_minimum_size = Vector2(0, 33)
+secret = true
+text = "1"
+
+[node name="FieldVersion" type="VBoxContainer" parent="VBox"]
+layout_mode = 2
+theme_override_constants/separation = 5
+
+[node name="FlblVersion" type="Label" parent="VBox/FieldVersion"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.560784, 0.65098, 0.784314, 1)
+theme_override_font_sizes/font_size = 9
+text = "客户端版本"
+
+[node name="FeditVersion" type="LineEdit" parent="VBox/FieldVersion"]
+layout_mode = 2
+custom_minimum_size = Vector2(0, 33)
+text = "1.0.0"
+
+[node name="Actions" type="GridContainer" parent="VBox"]
+layout_mode = 2
+columns = 2
+theme_override_constants/h_separation = 8
+theme_override_constants/v_separation = 8
+
+[node name="BtnConnect" type="Button" parent="VBox/Actions"]
+layout_mode = 2
+text = "连接"
+
+[node name="BtnLogin" type="Button" parent="VBox/Actions"]
+layout_mode = 2
+text = "登录"
+
+[node name="BtnEnter" type="Button" parent="VBox/Actions"]
+layout_mode = 2
+modulate = Color(0.435294, 0.913725, 0.690196, 1)
+text = "进入3D地图"
+
+[node name="BtnCreateUser" type="Button" parent="VBox/Actions"]
+layout_mode = 2
+modulate = Color(0.560784, 0.65098, 0.784314, 1)
+text = "注册账号"
+
+[node name="LogEdit" type="RichTextLabel" parent="VBox"]
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_font_sizes/normal_font_size = 11
+mouse_filter = 1
+text = "等待连接…"
