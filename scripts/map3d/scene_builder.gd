@@ -453,6 +453,18 @@ func get_muzzle() -> Node3D:
 func get_view_model() -> Node3D:
 	return _view_model
 
+## 获取地面节点 (world_builder 更新 GROUND_Y 时用)
+func get_ground() -> MeshInstance3D:
+	return _ground
+
+## 获取网格辅助线节点 (world_builder 更新 GROUND_Y 时用)
+func get_grid() -> MeshInstance3D:
+	return _grid
+
+## 获取主光源节点 (world_builder 更新 GROUND_Y 时用)
+func get_sun() -> DirectionalLight3D:
+	return _sun
+
 ## 设置提灯可见性 (进入地图后生效)
 func set_torch_visible(visible_flag: bool) -> void:
 	if _torch:
