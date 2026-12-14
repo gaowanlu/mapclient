@@ -257,7 +257,7 @@ func _server_authority_move(local_pos: Vector3, server_pos: Vector3, delta: floa
 		return server_pos
 
 	# 平滑逼近 (mirror main.js:389-391): corr = err => Math.max(-2, Math.min(2, err)) * Math.min(1, dt * 4)
-	var t := min(1.0, delta * 4.0)
+	var t: float = min(1.0, delta * 4.0)
 	local_pos.x += dx * t
 	local_pos.z += dz * t
 	return local_pos
@@ -489,12 +489,12 @@ func _ray_intersects_obstacles(from: Vector3, dir: Vector3, max_dist: float) -> 
 					intersects = false
 					break
 			else:
-				var inv_dir := 1.0 / direction[axis]
-				var t1 := (box_min[axis] - origin[axis]) * inv_dir
-				var t2 := (box_max[axis] - origin[axis]) * inv_dir
+				var inv_dir: float = 1.0 / direction[axis]
+				var t1: float = (box_min[axis] - origin[axis]) * inv_dir
+				var t2: float = (box_max[axis] - origin[axis]) * inv_dir
 
-				var t_near := min(t1, t2)
-				var t_far := max(t1, t2)
+				var t_near: float = min(t1, t2)
+				var t_far: float = max(t1, t2)
 				t_min = max(t_min, t_near)
 				t_max = min(t_max, t_far)
 

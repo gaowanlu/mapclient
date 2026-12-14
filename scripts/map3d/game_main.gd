@@ -15,6 +15,7 @@ const StateScript = preload("res://scripts/map3d/state.gd")
 const NetScript = preload("res://scripts/map3d/net.gd")
 const PlayerControllerScript = preload("res://scripts/map3d/player_controller.gd")
 const WorldBuilderScript = preload("res://scripts/map3d/world_builder.gd")
+const WeaponsScript = preload("res://scripts/map3d/weapons.gd")
 
 # ---- 子节点引用 ----
 var _state: Node
@@ -22,6 +23,7 @@ var _net: Node
 var _ui: Node
 var _player_controller: Node
 var _world_builder: Node
+var _weapons: Node
 
 # ---- 控制台按钮 (缓存) ----
 var _btn_connect: Button
@@ -55,6 +57,12 @@ func _ready() -> void:
 	add_child(_net)
 	_net.init(_state)
 
+	# 获取 UI 管理器引用 (hud.tscn 的根 Control, 挂载 ui_manager.gd)
+	# 注意: 必须先获取 _ui 引用, 再传给 world_builder/player_controller/weapons 的 init()
+	_ui = get_node_or_null("HUD/Hud")
+	if _ui:
+		_ui.init(_net, _state)
+
 	# 创建 world_builder 子节点 (用于构建地图/床)
 	_world_builder = WorldBuilderScript.new()
 	_world_builder.name = "WorldBuilder"
@@ -67,10 +75,11 @@ func _ready() -> void:
 	add_child(_player_controller)
 	_player_controller.init(self, _state, _net, get_node_or_null("SceneBuilder"), _ui, _world_builder)
 
-	# 获取 UI 管理器引用 (hud.tscn 的根 Control, 挂载 ui_manager.gd)
-	_ui = get_node_or_null("HUD/Hud")
-	if _ui:
-		_ui.init(_net, _state)
+	# 创建 weapons 子节点 (用于射击/曳光/墙体火花/命中特效/伤害数字/子弹实体)
+	_weapons = WeaponsScript.new()
+	_weapons.name = "Weapons"
+	add_child(_weapons)
+	_weapons.init(self, _state, _net, get_node_or_null("SceneBuilder"), _ui)
 
 	# 缓存控制台节点
 	_cache_console_nodes()
@@ -98,6 +107,13 @@ func _ready() -> void:
 	# 初始日志
 	if _ui:
 		_ui.log("✓ AVANT FPS 已初始化 (地面 Y=" + str(_state.session.get("GROUND_Y")) + ")")
+
+# ============================================================
+# 输入发送定时器回调 (80ms 间隔, mirror main.js:298-336)
+# ============================================================
+func _on_input_timer_timeout() -> void:
+	# Phase 1 stub: 暂不发送输入, 等待 Phase 7 完成输入系统
+	pass
 
 # ============================================================
 # 控制台节点缓存
@@ -167,8 +183,12 @@ func _register_message_handlers() -> void:
 	_net.on_message(ProtoCmdScript.ProtoCmd.CS_MAP3D_NOTIFY_STATE_DATA, _on_message_state_data)
 	_net.on_message(ProtoCmdScript.ProtoCmd.CS_MAP3D_NOTIFY_MAP_DATA, _on_message_map_data)
 	_net.on_message(ProtoCmdScript.ProtoCmd.CS_MAP3D_NOTIFY_SLEEP, _on_message_sleep)
-	_net.on_message(ProtoCmdScript.ProtoCmd.CS_MAP3D_NOTIFY_POSITION, _on_message_position)
-	_net.on_message(ProtoCmdScript.ProtoCmd.CS_MAP3D_NOTIFY_LEAVE, _on_message_leave)
+	# ---- Phase 5: 武器与战斗 ----
+	_net.on_message(ProtoCmdScript.ProtoCmd.CS_RES_MAP3D_SHOOT, _on_message_shoot)
+	_net.on_message(ProtoCmdScript.ProtoCmd.CS_MAP3D_NOTIFY_BULLET, _on_message_bullet)
+	_net.on_message(ProtoCmdScript.ProtoCmd.CS_MAP3D_NOTIFY_BULLET_WALL_HIT, _on_message_bullet_wall_hit)
+	_net.on_message(ProtoCmdScript.ProtoCmd.CS_MAP3D_NOTIFY_HIT_PLAYER, _on_message_hit_player)
+	_net.on_message(ProtoCmdScript.ProtoCmd.CS_MAP3D_NOTIFY_PLAYER_HURT, _on_message_player_hurt)
 
 # ============================================================
 # 控制台按钮回调
@@ -590,6 +610,147 @@ func _on_message_leave(_cmd: int, payload: PackedByteArray) -> void:
 	var data := _decode_message(payload, "ProtoCSMap3DNotifyLeave")
 	if data.is_empty():
 		return
+
+# ============================================================
+# Phase 5: 武器与战斗 消息处理 (mirror main.js:172-226)
+# ============================================================
+## 坐标转换 (mirror state.js 的 loc()): 服务器绝对坐标 → 本地坐标
+func _loc(x: float, y: float, z: float) -> Vector3:
+	if _state.session.get("offsetReady", false):
+		var coord_offset = _state.store.get("coordOffset", {"x": 0.0, "z": 0.0})
+		return Vector3(x - coord_offset.x, y, z - coord_offset.z)
+	return Vector3(x, y, z)
+
+## 射击结果 (mirror main.js:218-226)
+## 注意: damage字段是子弹伤害(100), 不是击杀指示
+## 击杀需通过状态同步追踪目标HP变化来判断
+func _on_message_shoot(_cmd: int, payload: PackedByteArray) -> void:
+	var data := _decode_message(payload, "ProtoCSResMap3DShoot")
+	if data.is_empty():
+		return
+	var ret := int(data.get("ret", 0))
+	if ret != 0:
+		# 射击被拒绝 (开火冷却/子弹上限/睡觉中/无效距离)
+		if _ui:
+			_ui.log("✗ 射击被拒绝: ret=%d" % ret)
+
+## 子弹实体 (其他玩家视野中的子弹球) (mirror main.js:172-180)
+## 自己的子弹: 服务器从眼睛前1m(身体半径)处生成, 第一人称下正好在准星/射线起点,
+## 渲染子弹球会在屏幕中心留一个残留黄球; 自己的射击已有曳光线+命中特效, 不再画球
+func _on_message_bullet(_cmd: int, payload: PackedByteArray) -> void:
+	var data := _decode_message(payload, "ProtoCSMap3DNotifyBullet")
+	if data.is_empty():
+		return
+	# 检测是否为自己的子弹 (不渲染)
+	var shooter_id := str(data.get("shooterId", ""))
+	var my_id := _my_id()
+	if shooter_id == my_id:
+		return
+	# 坐标转换 (服务器绝对坐标 → 本地坐标)
+	var local_pos := _loc(
+		float(data.get("x", 0)),
+		float(data.get("y", 0)),
+		float(data.get("z", 0))
+	)
+	var bullet := {
+		"bulletId": str(data.get("bulletId", "")),
+		"shooterId": shooter_id,
+		"x": local_pos.x,
+		"y": local_pos.y,
+		"z": local_pos.z,
+		"dirX": int(data.get("dirX", 0)),
+		"dirY": int(data.get("dirY", 0)),
+		"dirZ": int(data.get("dirZ", 0)),
+		"lifeTime": int(data.get("lifeTime", 0)),
+		"spawnTime": int(data.get("spawnTime", 0)),
+	}
+	if _weapons:
+		_weapons.handle_bullet(bullet)
+
+## 墙体火花 (mirror main.js:182-189)
+## 权威碰撞点在服务器计算; 本机射击已有本地即时特效,
+## 服务器碰撞点用于其他玩家视角的墙体火花
+func _on_message_bullet_wall_hit(_cmd: int, payload: PackedByteArray) -> void:
+	var data := _decode_message(payload, "ProtoCSMap3DNotifyBulletWallHit")
+	if data.is_empty():
+		return
+	# 坐标转换
+	var raw_x := float(data.get("x", 0))
+	var raw_y := float(data.get("y", 0))
+	var raw_z := float(data.get("z", 0))
+	var local_pos := _loc(raw_x, raw_y, raw_z)
+	var shooter_id := str(data.get("shooterId", ""))
+	var my_id := _my_id()
+	# only for other players' bullets (own tracers already shown locally)
+	if shooter_id != my_id and _weapons:
+		_weapons.create_wall_impact(local_pos.x, local_pos.y, local_pos.z)
+	var bullet_id := str(data.get("bulletId", ""))
+	if _weapons:
+		_weapons.cleanup_bullet(bullet_id)
+
+## 命中玩家 (mirror main.js:191-197)
+func _on_message_hit_player(_cmd: int, payload: PackedByteArray) -> void:
+	var data := _decode_message(payload, "ProtoCSMap3DNotifyHitPlayer")
+	if data.is_empty():
+		return
+	# 坐标转换
+	var target_x := float(data.get("targetX", 0))
+	var target_y := float(data.get("targetY", 0))
+	var target_z := float(data.get("targetZ", 0))
+	var local_pos := _loc(target_x, target_y, target_z)
+	var damage := int(data.get("damage", 0))
+	var bullet_id := str(data.get("bulletId", ""))
+	if _ui:
+		_ui.log("你被击中 → -%dHP" % damage)
+	if _weapons:
+		_weapons.create_hit_effect(local_pos.x, local_pos.y, local_pos.z)
+		_weapons.cleanup_bullet(bullet_id) # 服务器已判灭, 立即移除子弹球, 避免残留
+
+## 玩家受伤 (mirror main.js:199-216)
+func _on_message_player_hurt(_cmd: int, payload: PackedByteArray) -> void:
+	var data := _decode_message(payload, "ProtoCSMap3DNotifyPlayerHurt")
+	if data.is_empty():
+		return
+	# 坐标转换
+	var hurt_x := float(data.get("x", 0))
+	var hurt_y := float(data.get("y", 0))
+	var hurt_z := float(data.get("z", 0))
+	var local_pos := _loc(hurt_x, hurt_y, hurt_z)
+	var target_id := str(data.get("targetId", ""))
+	var my_id := _my_id()
+	var damage := int(data.get("damage", 0))
+	var hp := int(data.get("hp", 0))
+	var max_hp := int(data.get("maxHp", 0))
+
+	# 更新自己或目标玩家的 HP (用于击杀/死亡计数)
+	if target_id == my_id:
+		_state.session["myHp"] = hp
+		_state.session["myMaxHp"] = max_hp
+		if _ui:
+			_ui.update_user(_my_id())  # 触发日志更新
+		if hp <= 0:
+			_state.session["deaths"] = int(_state.session.get("deaths", 0)) + 1
+			if _ui:
+				_ui.log("你已阵亡")
+	# TODO: Phase 6 实现 updateHpUI() / flashDamage() / killfeed()
+	# 目前这些 UI 方法尚未实现, 留作扩展点
+
+	# 更新目标玩家模型 HP (用于击杀计数)
+	var players: Dictionary = _state.store.get("players", {})
+	if players.has(target_id):
+		var pm: Dictionary = players[target_id]
+		var old_hp: int = int(pm.get("hp", 0))
+		pm["hp"] = hp
+		pm["max_hp"] = max_hp
+		# 检测击杀: 其他玩家 HP 从 >0 降到 0
+		if old_hp > 0 and hp == 0:
+			_state.session["kills"] = int(_state.session.get("kills", 0)) + 1
+			if _ui:
+				_ui.log("你击杀了 %s" % target_id)
+
+	# 发送伤害数字 (本地玩家不显示自己的伤害数字)
+	if _weapons and target_id != my_id:
+		_weapons.show_damage_number(local_pos.x, local_pos.y + 3.0, local_pos.z, damage)
 
 # ============================================================
 # 工具函数

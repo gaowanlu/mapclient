@@ -153,7 +153,7 @@ func _update_scene_for_ground_y(ground_y: float) -> void:
 	# Godot 无 sunTarget, 且 ground/grid 的位置在 scene_builder 中已固定 (不随 GROUND_Y 变化)。
 	# 这里仅更新太阳的 y 坐标 (mirror world.js: sun.position.y = session.GROUND_Y + 120)。
 	if _scene_builder and _scene_builder.has_method("get_sun"):
-		var sun := _scene_builder.call("get_sun")
+		var sun: Node3D = _scene_builder.call("get_sun")
 		if sun:
 			sun.position.y = ground_y + 120.0  # 与 scene_builder._build_lights 中的 sun.position.y 一致
 
