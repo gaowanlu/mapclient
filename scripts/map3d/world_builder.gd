@@ -27,14 +27,17 @@ var _scene: Node3D
 var _state: Node
 ## 场景构建器 (持有 ground/grid/sun 等静态场景节点)。由 orchestrator 注入。
 var _scene_builder: Node
+## UI 管理器 (用于日志输出)。由 orchestrator 注入。
+var _ui: Node
 
 # ============================================================
 # 初始化 (由 orchestrator 调用 init 注入依赖)
 # ============================================================
-func init(scene: Node3D, state: Node, scene_builder: Node) -> void:
+func init(scene: Node3D, state: Node, scene_builder: Node, ui: Node = null) -> void:
 	_scene = scene
 	_state = state
 	_scene_builder = scene_builder
+	_ui = ui
 
 # ============================================================
 # 公共 API (mirror world.js 的 export)
@@ -308,6 +311,8 @@ func _color_from_hex(hex: int) -> Color:
 
 ## 日志 (mirror world.js 的 log, 通过 ui_manager)。
 func _log(text: String) -> void:
-	# world.js 用 log(), Godot 无全局 log, 通过 orchestrator 转发到 UI 控制台。
-	# 这里仅打印到 stdout; 实际由 game_main.gd 的 _on_message_* 转发到 log_panel。
-	print("[world] ", text)
+	# world.js 用 log(), Godot 无全局 log, 通过 ui_manager 转发到控制台。
+	if _ui and _ui.has_method("log"):
+		_ui.call("log", text)
+	else:
+		print("[world] ", text)
