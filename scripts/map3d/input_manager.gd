@@ -30,6 +30,19 @@ var _ui: Node
 var _joy_touch_id: int = -1
 var _look_touch_id: int = -1
 var _last_touch_time: int = 0
+## FIRE 按钮触点 (mirror input.js: btnFire 的 touchstart→firing=true+shoot(),
+## touchend/touchcancel→firing=false)。JS 中触点天然属于 btnFire; Godot 无触点→控件映射,
+## 故记录 FIRE 触点ID, 触点释放时才清除 firing (与 JS 的 touchend 语义一致)。
+var _fire_touch_id: int = -1
+
+## 触控按钮节点路径 (mirror input.js 的 #btnFire/#btnJump/#btnCrouch/#btnBed)。
+## 触点是否落在按钮上由 _button_action_at() 按全局矩形判定 (等价 inUi(t.target))。
+const _TOUCH_BUTTONS := {
+	"FireButton": "fire",
+	"JumpButton": "jump",
+	"CrouchButton": "crouch",
+	"BedButton": "bed",
+}
 
 ## 鼠标灵敏度 (mirror config.js: MOUSE_SENS)。
 const MOUSE_SENS := 0.0022
@@ -45,10 +58,6 @@ func init(state: Node, net: Node, weapons: Node, player_controller: Node, ui: No
 	_weapons = weapons
 	_player_controller = player_controller
 	_ui = ui
-
-func _ready() -> void:
-	# 初始指针状态 (mirror input.js: 初始不锁定)
-	pass
 
 # ============================================================
 # 进入第一人称 (指针锁定 / 触控) (mirror input.js 的 enterGame)
@@ -78,6 +87,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				_state.session["pitch"] = clamp(_state.session["pitch"] + pitch, -PI/2 + 0.05, PI/2 - 0.05)
 	
 	# 鼠标射击 (mirror input.js: renderer.domElement.addEventListener("mousedown"))
+	# 注意: JS 只在 mousedown 时 shoot(), 没有 mouseup 处理, 也不设 firing 标志
+	# (firing 标志仅由触控 FIRE 按钮设置; PC 鼠标每击一发, 无自动连发)
 	if event is InputEventMouseButton:
 		if event.button_index == MOUSE_BUTTON_LEFT:
 			# 只在指针捕获状态下响应 (mirror input.js: document.pointerLockElement === renderer.domElement)
@@ -85,31 +96,24 @@ func _unhandled_input(event: InputEvent) -> void:
 				if event.pressed:
 					if _weapons and _weapons.has_method("shoot"):
 						_weapons.shoot()
-				else:
-					if _weapons and _weapons.has_method("set_firing"):
-						_weapons.set_firing(false)
 	
 	# 键盘移动 (mirror input.js 的 keydown/keyup)
+	# 注意: JS 用 store.key.w (嵌套对象), Godot 也必须是 store["key"]["w"] (嵌套字典)
 	if event is InputEventKey:
 		if _state:
 			var key_name := _get_key_name(event)
 			if not key_name.is_empty():
-				_state.store[key_name] = event.pressed
+				var keys: Dictionary = _state.store.get("key", {})
+				keys[key_name] = event.pressed
+				_state.store["key"] = keys
 	
 	# E 键交互 (PC) (mirror input.js: addEventListener("keydown", e => { if (e.key === "e") onInteract() }))
+	# 注意: JS 的 onInteract() 先检查 selfSleeping (下床), 再找最近空床 (上床)
 	if event is InputEventKey:
 		if event.pressed and not event.echo:
 			if event.keycode == KEY_E and _state:
-				# 查找最近的空床并上床/下床 (mirror player.js 的 onInteract)
-				if _player_controller and _player_controller.has_method("nearest_free_bed"):
-					var bed: String = _player_controller.nearest_free_bed()
-					if not bed.is_empty():
-						if _player_controller.has_method("send_sleep"):
-							_player_controller.send_sleep(bed, true)
-				elif _state:
-					# 下床
-					if _player_controller.has_method("send_sleep"):
-						_player_controller.send_sleep("", false)
+				if _player_controller and _player_controller.has_method("on_interact"):
+					_player_controller.on_interact()
 	
 	# T 键 打开/关闭聊天 (mirror input.js: addEventListener("keydown", e => { if (e.key === "t") openChat/closeChat }))
 	if event is InputEventKey:
@@ -122,11 +126,15 @@ func _unhandled_input(event: InputEvent) -> void:
 					if _ui and _ui.has_method("open_chat"):
 						_ui.open_chat()
 	
-	# ESC 释放鼠标 (mirror input.js: pointerlockchange)
+	# ESC 释放鼠标 / 关闭聊天 (mirror input.js: pointerlockchange + chatInput keydown)
+	# 注意: JS 的 chatInput keydown 先捕获 ESC 关闭聊天, e.stopPropagation() 阻止冒泡
 	if event is InputEventKey:
 		if event.pressed and not event.echo:
 			if event.keycode == KEY_ESCAPE:
-				if Input.get_mouse_mode() == Input.MOUSE_MODE_CAPTURED:
+				if _state and _state.session.get("chatOpen", false):
+					if _ui and _ui.has_method("close_chat"):
+						_ui.close_chat()
+				elif Input.get_mouse_mode() == Input.MOUSE_MODE_CAPTURED:
 					Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 
 # ============================================================
@@ -158,6 +166,56 @@ func _get_key_name(event: InputEvent) -> String:
 	return ""
 
 # ============================================================
+# 触屏按钮区域判定 (mirror input.js 的 inUi(t.target) + 各按钮独立监听器)
+# ============================================================
+## 返回触点所在按钮的动作名 ("fire"/"jump"/"crouch"/"bed"); 不在任何按钮上则返回 ""。
+## mirror input.js: if (inUi(t.target)) continue; — 触点在按钮上时不当作摇杆/视角。
+func _button_action_at(pos: Vector2) -> String:
+	if not _ui:
+		return ""
+	var tc := _ui.get_node_or_null("TouchControls")
+	if tc == null:
+		return ""
+	for node_name in _TOUCH_BUTTONS.keys():
+		var btn := tc.get_node_or_null(node_name)
+		if btn and btn.get_global_rect().has_point(pos):
+			return String(_TOUCH_BUTTONS[node_name])
+	return ""
+
+## 按钮触点分发 (mirror input.js: dom.btnXxx 各自的 touchstart/touchend/touchcancel 监听器)。
+func _handle_button_touch(idx: int, action: String, pressed: bool) -> void:
+	match action:
+		"fire":
+			# mirror input.js: btnFire touchstart → session.firing = true + shoot();
+			# touchend/touchcancel → session.firing = false
+			if pressed:
+				_fire_touch_id = idx
+				if _state:
+					_state.session["firing"] = true
+				if _weapons and _weapons.has_method("shoot"):
+					_weapons.shoot()
+			elif _fire_touch_id == idx:
+				_fire_touch_id = -1
+				if _state:
+					_state.session["firing"] = false
+		"jump":
+			# mirror input.js: btnJump touchstart → tryJump()
+			if pressed:
+				if _player_controller and _player_controller.has_method("try_jump"):
+					_player_controller.try_jump()
+		"crouch":
+			# mirror input.js: btnCrouch touchstart → store.crouch.on = !store.crouch.on (toggle)
+			if pressed and _state:
+				var crouch: Dictionary = _state.store.get("crouch", {"on": false})
+				crouch["on"] = not bool(crouch.get("on", false))
+				_state.store["crouch"] = crouch
+		"bed":
+			# mirror input.js: btnBed touchstart → onInteract()
+			if pressed:
+				if _player_controller and _player_controller.has_method("on_interact"):
+					_player_controller.on_interact()
+
+# ============================================================
 # 触屏: 左摇杆 / 右拖拽瞄准 / 开火·跳跃·下蹲 (mirror input.js 的 touchstart/touchmove/touchend)
 # ============================================================
 func _handle_touch_start(touches: Array) -> void:
@@ -167,9 +225,12 @@ func _handle_touch_start(touches: Array) -> void:
 		var idx: int = t.get("index")
 		var pos: Vector2 = t.get("position")
 		
-		# 检测是否有点击在 UI 上 (需要检查节点路径)
-		# mirror input.js: if (inUi(t.target)) continue;
-		# 这里简化处理: 只检测视口区域
+		# 触点在按钮上: 分发按钮动作, 不当作摇杆/视角
+		# (mirror input.js: if (inUi(t.target)) continue; — 按钮触点不进入摇杆/视角逻辑)
+		var action := _button_action_at(pos)
+		if not action.is_empty():
+			_handle_button_touch(idx, action, true)
+			continue
 		
 		if _state:
 			# 判断左右区域 (mirror input.js: t.clientX < innerWidth * 0.5)
@@ -201,10 +262,13 @@ func _handle_touch_move(touches: Array) -> void:
 					var origin: Vector2 = _state.store.get("joyOrigin", Vector2.ZERO)
 					var dx: float = pos.x - origin.x
 					var dy: float = pos.y - origin.y
-					var radius: float = 56.0  # 摇杆半径 (mirror input.js: const R = 56)
-					var k: float = min(absf(dx) / radius, 1.0)
-					var dir := Vector2(dx, dy).normalized()
-					_state.store["stick"] = dir * k
+					var R: float = 56.0  # 摇杆半径 (mirror input.js: const R = 56)
+					var d: float = sqrt(dx * dx + dy * dy)
+					var k: float = min(1.0, d / R)
+					# mirror input.js: store.stick.x = cos(ang) * k, store.stick.y = sin(ang) * k
+					# 注意: JS 用对象 {x, y}, Godot 也用字典 (不能用 Vector2, 因为 player_controller 读 .get("x"))
+					var ang: float = atan2(dy, dx)
+					_state.store["stick"] = {"x": cos(ang) * k, "y": sin(ang) * k}
 			
 			# 视角控制 (mirror input.js: session.yaw / session.pitch)
 			elif idx == _state.session.get("lookTouchId", -1):
@@ -222,12 +286,18 @@ func _handle_touch_end(touches: Array) -> void:
 	for t in touches:
 		var idx: int = t.get("index")
 		
+		# 触点若是 FIRE 按钮触点, 清除 firing
+		# (mirror input.js: btnFire 的 touchend/touchcancel → session.firing = false;
+		#  DOM 中 touchend 派发到触点起始的元素, 与释放位置无关, 故按触点ID判定)
+		if _fire_touch_id != -1 and idx == _fire_touch_id:
+			_handle_button_touch(idx, "fire", false)
+		
 		if _state:
 			# 释放对应触点的职责
 			if idx == _state.session.get("joyTouchId", -1):
 				_joy_touch_id = -1
 				_state.session["joyTouchId"] = -1
-				_state.store["stick"] = Vector2.ZERO
+				_state.store["stick"] = {"x": 0.0, "y": 0.0}
 			elif idx == _state.session.get("lookTouchId", -1):
 				_look_touch_id = -1
 				_state.session["lookTouchId"] = -1

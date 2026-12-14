@@ -60,25 +60,6 @@ func init(scene: Node3D, state: Node, net: Node, scene_builder: Node, ui: Node) 
 	_ui = ui
 
 # ============================================================
-# 鼠标输入处理 (mirror input.js:84-86 的鼠标射击)
-# ============================================================
-## 鼠标左键: 按下时 shoot() + 设置 firing=true, 松开时 firing=false
-## 注意: JS 版本只在 mousedown 时 shoot(), 没有 mouseup 处理 (无自动连发)
-## Godot 版本添加自动连发 (更符合 FPS 游戏习惯)
-func _input(event: InputEvent) -> void:
-	if _state == null:
-		return
-	if event is InputEventMouseButton:
-		if event.button_index == MOUSE_BUTTON_LEFT:
-			# 只在指针捕获状态下响应 (mirror JS: document.pointerLockElement === renderer.domElement)
-			if Input.get_mouse_mode() == Input.MOUSE_MODE_CAPTURED:
-				if event.pressed:
-					_state.session["firing"] = true
-					shoot()
-				else:
-					_state.session["firing"] = false
-
-# ============================================================
 # 更新循环 (mirror main.js:407-458 的武器相关主循环逻辑)
 # ============================================================
 func _process(delta: float) -> void:
@@ -325,11 +306,10 @@ func shoot() -> void:
 # ============================================================
 ## CSS: #crosshair.kick { animation: recoil .14s ease; }
 ## recoil: 0% { transform: scale(1.9); opacity: .35; } 100% { transform: scale(1); opacity: 1; }
-## Godot 等价: Tween 动画 (scale 1.9→1, opacity 0.35→1, 0.14s)
+## Godot 等价: 委托 ui_manager 的 Tween 动画 (scale 1.9→1, modulate.a 0.35→1, 0.14s)
 func _kick_crosshair() -> void:
-	# TODO: Phase 6 实现准星 UI 后, 这里触发准星的 kick 动画
-	# 目前准星 UI 尚未实现, 留作扩展点
-	pass
+	if _ui and _ui.has_method("kick_crosshair"):
+		_ui.kick_crosshair()
 
 # ============================================================
 # 曳光线 (mirror weapons.js:51-57 的 createTracer)

@@ -80,6 +80,7 @@ var _bed_prompt_label: Label
 var _hint_bar: Control
 var _hint_label: Label
 var _crosshair: Control
+var _crosshair_tween: Tween  ## 准星 kick 动画 (重触发时先 kill 旧 tween)
 
 # ---- 在线玩家计数 (mirror ui.js 的 dom.online / dom.telemOnline) ----
 var _online_players := 0
@@ -343,6 +344,37 @@ func send_chat() -> void:
 		_chat_input.text = ""
 		_chat_input.grab_focus()
 
+## 打开聊天 (mirror ui.js 的 openChat)
+func open_chat() -> void:
+	var session: Dictionary = _state.session
+	# 如果聊天已打开或尚未登录, 则忽略
+	if session.get("chatOpen", false) or _my_id().is_empty():
+		return
+	var chat_input := _chat_input
+	if not chat_input:
+		return
+	session["chatOpen"] = true
+	# 输入框焦点: mirror ui.js 的 setTimeout(() => dom.chatInput.focus(), 60)
+	chat_input.grab_focus()
+
+## 关闭聊天 (mirror ui.js 的 closeChat)
+func close_chat() -> void:
+	var session: Dictionary = _state.session
+	if not session.get("chatOpen", false):
+		return  # 聊天未打开, 则忽略
+	if _chat_input:
+		_chat_input.text = ""  # 清空输入
+		_chat_input.release_focus()  # 释放焦点
+	session["chatOpen"] = false
+
+func _my_id() -> String:
+	var state := _state
+	if state == null:
+		return ""
+	if state.session == null:
+		return ""
+	return str(state.session.get("selfId", ""))
+
 func _on_chat_input_submitted(_text: String) -> void:
 	send_chat()
 
@@ -411,6 +443,24 @@ func flash_damage() -> void:
 		tween.set_ease(Tween.EASE_OUT)
 		tween.set_trans(Tween.TRANS_QUAD)
 
+## 准星后坐力动画 (mirror css/main.css: #crosshair.kick { animation: recoil .14s ease; })
+## @keyframes recoil: 0% { transform: scale(1.9); opacity: .35; } 100% { transform: scale(1); opacity: 1; }
+## Godot 等价: Tween (scale 1.9→1, modulate.a 0.35→1, 0.14s, ease-out)。
+## mirror weapons.js:22-24 的 classList.remove/add("kick") 重触发动画语义。
+func kick_crosshair() -> void:
+	if not _crosshair:
+		return
+	# 重触发: 先 kill 旧 tween (mirror JS 的 remove→reflow→add 强制重启动画)
+	if _crosshair_tween and _crosshair_tween.is_valid():
+		_crosshair_tween.kill()
+	_crosshair.scale = Vector2(1.9, 1.9)
+	_crosshair.modulate.a = 0.35
+	_crosshair_tween = _crosshair.create_tween()
+	_crosshair_tween.set_ease(Tween.EASE_OUT)
+	_crosshair_tween.set_trans(Tween.TRANS_QUAD)
+	_crosshair_tween.tween_property(_crosshair, "scale", Vector2.ONE, 0.14)
+	_crosshair_tween.parallel().tween_property(_crosshair, "modulate:a", 1.0, 0.14)
+
 # ============================================================
 # Phase 6: 睡眠/床交互提示 (mirror ui.js 的 updateSleepUI / updateBedPrompt)
 # ============================================================
@@ -456,8 +506,6 @@ func update_bed_prompt() -> void:
 # ============================================================
 # Phase 6: 坐标校准/漂移仪表 (mirror ui.js 的 drawDrift / updateCoordPanel)
 # ============================================================
-var _line_value := ""  # 当前折线段的 value (用于 drawDrift)
-
 func update_coord_panel(dt: float) -> void:
 	if not _state:
 		return
@@ -491,11 +539,11 @@ func update_coord_panel(dt: float) -> void:
 		_drift_val.add_theme_color_override("font_color", C_SIGNAL if drift_good else C_AMBER)
 
 	# 推动画条 (driftBuf, 40 点缓冲, mirror ui.js: store.driftBuf.push)
+	# 注意: JS 用 store.driftBuf (容器), 不是 session; Array 是引用类型, append/remove_at 直接修改 store 中的数组
 	var drift_buf: Array = store.get("driftBuf", [])
 	drift_buf.append(drift)
 	while drift_buf.size() > 40:
 		drift_buf.remove_at(0)
-	session["drift_buf"] = drift_buf
 
 	# 触发小地图重绘
 	if _minimap:
@@ -513,9 +561,10 @@ func update_coord_panel(dt: float) -> void:
 	if _cp_self_server:
 		_cp_self_server.text = "服务器: X%.1f Y%.1f Z%.1f" % [server_pos.x, server_pos.y, server_pos.z]
 
-	# 更新其他玩家列表
+	# 更新其他玩家列表 (mirror ui.js: dom.cpOthers.innerHTML = ...)
 	if _cp_others:
 		for child in _cp_others.get_children():
+			_cp_others.remove_child(child)
 			child.queue_free()
 		var players: Dictionary = store.get("players", {})
 		var self_id_inner: String = str(session.get("selfId", ""))
@@ -536,7 +585,9 @@ func update_coord_panel(dt: float) -> void:
 		else:
 			for pid in other_ids:
 				var p: Dictionary = players[pid]
-				var name_str := "%s: %.1f,%.1f,%.1f" % [pid, p.get("x", 0), p.get("y", 0), p.get("z", 0)]
+				# mirror ui.js: const t = p.targetPos; X${fmt(t.x)} Y${fmt(t.y)} Z${fmt(t.z)}
+				var t: Vector3 = p.get("target_pos", Vector3.ZERO)
+				var name_str := "[%s] X%.2f Y%.2f Z%.2f" % [pid, t.x, t.y, t.z]
 				var line := Label.new()
 				line.text = name_str
 				line.add_theme_font_size_override("font_size", 10)

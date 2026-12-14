@@ -72,7 +72,7 @@ func _draw() -> void:
 		if pid == self_id:
 			continue
 		var p: Dictionary = players[pid]
-		var target_pos: Vector3 = p.get("targetPos", Vector3.ZERO)
+		var target_pos: Vector3 = p.get("target_pos", Vector3.ZERO)
 		var px: float = CANVAS_HALF + target_pos.x * MM_SCALE
 		var pz: float = CANVAS_HALF + target_pos.z * MM_SCALE
 		draw_circle(Vector2(px, pz), 3.5, C_OTHER)
