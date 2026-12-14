@@ -16,6 +16,7 @@ const NetScript = preload("res://scripts/map3d/net.gd")
 const PlayerControllerScript = preload("res://scripts/map3d/player_controller.gd")
 const WorldBuilderScript = preload("res://scripts/map3d/world_builder.gd")
 const WeaponsScript = preload("res://scripts/map3d/weapons.gd")
+const InputManagerScript = preload("res://scripts/map3d/input_manager.gd")
 
 # ---- 子节点引用 ----
 var _state: Node
@@ -24,6 +25,7 @@ var _ui: Node
 var _player_controller: Node
 var _world_builder: Node
 var _weapons: Node
+var _input_manager: Node
 
 # ---- 控制台按钮 (缓存) ----
 var _btn_connect: Button
@@ -80,6 +82,12 @@ func _ready() -> void:
 	_weapons.name = "Weapons"
 	add_child(_weapons)
 	_weapons.init(self, _state, _net, get_node_or_null("SceneBuilder"), _ui)
+
+	# 创建 input_manager 子节点 (用于键盘/鼠标/触控输入)
+	_input_manager = InputManagerScript.new()
+	_input_manager.name = "InputManager"
+	add_child(_input_manager)
+	_input_manager.init(_state, _net, _weapons, _player_controller, _ui)
 
 	# 缓存控制台节点
 	_cache_console_nodes()

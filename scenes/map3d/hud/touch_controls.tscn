@@ -1,0 +1,109 @@
+[gd_scene load_steps=2 format=3]
+
+[node name="TouchControls" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+
+[node name="JoyBase" type="Control" parent="."]
+layout_mode = 1
+anchors_preset = 7
+anchor_left = 0.0
+anchor_top = 1.0
+anchor_right = 0.0
+anchor_bottom = 1.0
+offset_left = 80.0
+offset_top = -200.0
+offset_right = 208.0
+offset_bottom = -72.0
+grow_horizontal = 2
+grow_vertical = 0
+
+[node name="BG" type="ColorRect" parent="JoyBase"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+color = Color(0.235, 0.235, 0.235, 0.3)
+
+[node name="Knob" type="ColorRect" parent="JoyBase"]
+layout_mode = 1
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -26.0
+offset_top = -26.0
+offset_right = 26.0
+offset_bottom = 26.0
+color = Color(0.776, 0.839, 0.941, 0.8)
+
+[node name="LookArea" type="Control" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+
+[node name="FireButton" type="Button" parent="."]
+layout_mode = 1
+anchors_preset = 8
+anchor_left = 1.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -120.0
+offset_top = -140.0
+offset_right = -28.0
+offset_bottom = -48.0
+grow_horizontal = 0
+grow_vertical = 0
+text = "FIRE"
+
+[node name="JumpButton" type="Button" parent="."]
+layout_mode = 1
+anchors_preset = 8
+anchor_left = 1.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -210.0
+offset_top = -100.0
+offset_right = -130.0
+offset_bottom = -40.0
+grow_horizontal = 0
+grow_vertical = 0
+text = "JUMP"
+
+[node name="CrouchButton" type="Button" parent="."]
+layout_mode = 1
+anchors_preset = 8
+anchor_left = 1.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -300.0
+offset_top = -80.0
+offset_right = -220.0
+offset_bottom = -40.0
+grow_horizontal = 0
+grow_vertical = 0
+text = "CROUCH"
+
+[node name="BedButton" type="Button" parent="."]
+layout_mode = 1
+anchors_preset = 8
+anchor_left = 1.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -390.0
+offset_top = -60.0
+offset_right = -310.0
+offset_bottom = -40.0
+grow_horizontal = 0
+grow_vertical = 0
+text = "BED"

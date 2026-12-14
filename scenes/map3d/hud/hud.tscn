@@ -1,4 +1,4 @@
-[gd_scene load_steps=13 format=3]
+[gd_scene load_steps=14 format=3]
 
 [ext_resource type="Script" path="res://scripts/map3d/ui_manager.gd" id="1_ui"]
 [ext_resource type="PackedScene" path="res://scenes/map3d/hud/telemetry_bar.tscn" id="2_telemetry"]
@@ -13,6 +13,7 @@
 [ext_resource type="PackedScene" path="res://scenes/map3d/hud/bed_prompt.tscn" id="11_bed"]
 [ext_resource type="PackedScene" path="res://scenes/map3d/hud/hint_bar.tscn" id="12_hint"]
 [ext_resource type="PackedScene" path="res://scenes/map3d/hud/crosshair.tscn" id="13_crosshair"]
+[ext_resource type="PackedScene" path="res://scenes/map3d/hud/touch_controls.tscn" id="14_touch"]
 
 [node name="Hud" type="Control"]
 layout_mode = 3
@@ -47,3 +48,5 @@ script = ExtResource("1_ui")
 [node name="HintBar" parent="." instance=ExtResource("12_hint")]
 
 [node name="Crosshair" parent="." instance=ExtResource("13_crosshair")]
+
+[node name="TouchControls" parent="." instance=ExtResource("14_touch")]
