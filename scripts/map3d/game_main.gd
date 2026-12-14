@@ -786,3 +786,23 @@ func _get_proto_adapter() -> RefCounted:
 	if _net and _net.has_method("get_proto_adapter"):
 		return _net.get_proto_adapter()
 	return null
+
+# ============================================================
+# Phase 6: 主循环 (mirror main.js 的 animate 循环)
+# ============================================================
+func _process(delta: float) -> void:
+	# 更新床提示 (mirror main.js: updateBedPrompt())
+	if _ui and _ui.has_method("update_bed_prompt"):
+		_ui.update_bed_prompt()
+	
+	# 更新坐标面板 (mirror main.js: updateCoordPanel(dt))
+	if _ui and _ui.has_method("update_coord_panel"):
+		_ui.update_coord_panel(delta)
+	
+	# 更新生命条 (mirror main.js: updateHpUI())
+	if _ui and _ui.has_method("update_hp_ui"):
+		_ui.update_hp_ui()
+	
+	# 更新小地图 (mirror main.js: drawMinimap())
+	if _ui and _ui.has_method("draw_minimap"):
+		_ui.draw_minimap()

@@ -1,4 +1,4 @@
-extends Node
+extends Control
 # ============================================================
 # ui_manager.gd — HUD 逻辑 (镜像 3d-shooter/src/ui.js)
 #
@@ -52,6 +52,34 @@ var _chat_log: RichTextLabel
 var _chat_input: LineEdit
 var _chat_send: Button
 var _console_tab: Button
+
+# ---- Phase 6: 新增节点引用 ----
+var _authority_panel: Control
+var _drift_meter: Control
+var _drift_val: Label
+var _cp_self_local: Label
+var _cp_self_server: Label
+var _cp_self_id: Label
+var _toggle_others: Button
+var _others_wrap: ScrollContainer
+var _cp_others: VBoxContainer
+var _hp_bar: Control
+var _hp_fill: ColorRect
+var _hp_text: Label
+var _killfeed: Control
+var _killfeed_vbox: VBoxContainer
+var _stats: Control
+var _stat_kills: Label
+var _stat_deaths: Label
+var _stat_online: Label
+var _minimap: Control
+var _damage_flash: Control
+var _damage_flash_rect: ColorRect
+var _bed_prompt: Control
+var _bed_prompt_label: Label
+var _hint_bar: Control
+var _hint_label: Label
+var _crosshair: Control
 
 # ---- 日志缓冲 (mirror dom.log 的 textContent, 上限 3000 字符) ----
 var _log_text := ""
@@ -111,6 +139,60 @@ func _cache_nodes() -> void:
 		_chat_log = chat.get_node_or_null("VBox/ChatLog")
 		_chat_input = chat.get_node_or_null("VBox/ChatRow/ChatInput")
 		_chat_send = chat.get_node_or_null("VBox/ChatRow/ChatSend")
+	
+	# ---- Phase 6: 新增节点 ----
+	var authority := get_node_or_null("AuthorityPanel")
+	if authority:
+		_authority_panel = authority
+		_drift_meter = authority.get_node_or_null("VBox/DriftMeter")
+		_drift_val = authority.get_node_or_null("VBox/DriftRow/DriftVal")
+		_cp_self_local = authority.get_node_or_null("VBox/CpSelfLocal")
+		_cp_self_server = authority.get_node_or_null("VBox/CpSelfServer")
+		_cp_self_id = authority.get_node_or_null("VBox/CpSelfId")
+		_toggle_others = authority.get_node_or_null("VBox/ToggleOthers")
+		_others_wrap = authority.get_node_or_null("VBox/OthersWrap")
+		_cp_others = authority.get_node_or_null("VBox/OthersWrap/CpOthers")
+	
+	var hp := get_node_or_null("HPBar")
+	if hp:
+		_hp_bar = hp
+		_hp_fill = hp.get_node_or_null("VBox/Bar/Fill")
+		_hp_text = hp.get_node_or_null("VBox/Text")
+	
+	var kf := get_node_or_null("Killfeed")
+	if kf:
+		_killfeed = kf
+		_killfeed_vbox = kf.get_node_or_null("VBox")
+	
+	var stats := get_node_or_null("StatsBar")
+	if stats:
+		_stats = stats
+		_stat_kills = stats.get_node_or_null("HBox/StatKills/ValKills")
+		_stat_deaths = stats.get_node_or_null("HBox/StatDeaths/ValDeaths")
+		_stat_online = stats.get_node_or_null("HBox/StatOnline/ValOnline")
+	
+	var mm := get_node_or_null("Minimap")
+	if mm:
+		_minimap = mm
+	
+	var df := get_node_or_null("DamageFlash")
+	if df:
+		_damage_flash = df
+		_damage_flash_rect = df.get_node_or_null("Flash")
+	
+	var bp := get_node_or_null("BedPrompt")
+	if bp:
+		_bed_prompt = bp
+		_bed_prompt_label = bp.get_node_or_null("Label")
+	
+	var hb := get_node_or_null("HintBar")
+	if hb:
+		_hint_bar = hb
+		_hint_label = hb.get_node_or_null("Label")
+	
+	var ch := get_node_or_null("Crosshair")
+	if ch:
+		_crosshair = ch
 
 func _wire_signals() -> void:
 	# 聊天输入: Enter 发送 (mirror ui.js 的 chatInput keydown → sendChat)
@@ -120,6 +202,8 @@ func _wire_signals() -> void:
 		_chat_send.pressed.connect(_on_chat_send_pressed)
 	if _console_tab:
 		_console_tab.pressed.connect(_on_console_tab_pressed)
+	if _toggle_others:
+		_toggle_others.pressed.connect(_on_toggle_others_pressed)
 
 # ============================================================
 # 日志 (mirror ui.js 的 log)
@@ -257,3 +341,232 @@ func _on_chat_input_submitted(_text: String) -> void:
 
 func _on_chat_send_pressed() -> void:
 	send_chat()
+
+# ============================================================
+# Phase 6: 击杀播报 (mirror ui.js 的 killfeed)
+# ============================================================
+## 添加一条击杀播报, 4 秒后自动移除。
+func killfeed(text: String) -> void:
+	if not _killfeed_vbox:
+		return
+	var line := _make_killfeed_line(text)
+	_killfeed_vbox.add_child(line)
+	# 限制最多 6 行
+	while _killfeed_vbox.get_child_count() > 6:
+		var old := _killfeed_vbox.get_child(0)
+		_killfeed_vbox.remove_child(old)
+		old.queue_free()
+	# 4 秒后自动移除 (mirror ui.js: setTimeout(() => d.remove(), 4000))
+	var timer := get_tree().create_timer(4.0)
+	timer.timeout.connect(func():
+		if is_instance_valid(line):
+			_killfeed_vbox.remove_child(line)
+			line.queue_free()
+	)
+
+func _make_killfeed_line(text: String) -> Label:
+	var lbl := Label.new()
+	lbl.text = text
+	lbl.add_theme_color_override("font_color", C_EMBER)
+	lbl.add_theme_font_size_override("font_size", 11)
+	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return lbl
+
+# ============================================================
+# Phase 6: 生命条 (mirror ui.js 的 updateHpUI / flashDamage)
+# ============================================================
+## 更新生命条 (width + 文本)。
+func update_hp_ui() -> void:
+	if not _state:
+		return
+	var session: Dictionary = _state.session
+	var my_hp: int = int(session.get("myHp", 200))
+	var my_max_hp: int = int(session.get("myMaxHp", 200))
+	var hp_pct := clampf(float(my_hp) / float(max(1, my_max_hp)), 0.0, 1.0)
+	if _hp_fill and _hp_fill.get_parent():
+		var bar_width: float = _hp_fill.get_parent().size.x
+		_hp_fill.size.x = bar_width * hp_pct
+	if _hp_text:
+		_hp_text.text = "HP %d / %d" % [my_hp, my_max_hp]
+	if _stat_kills:
+		_stat_kills.text = str(session.get("kills", 0))
+	if _stat_deaths:
+		_stat_deaths.text = str(session.get("deaths", 0))
+	if _stat_online:
+		_stat_online.text = str(_online_players)
+
+## 受击闪红 (mirror ui.js 的 flashDamage: opacity 0.8 → 0, 0.5s 淡出)。
+func flash_damage() -> void:
+	if _damage_flash_rect:
+		_damage_flash_rect.color.a = 0.8
+		var tween := _damage_flash_rect.create_tween()
+		tween.tween_property(_damage_flash_rect, "color:a", 0.0, 0.5)
+		tween.set_ease(Tween.EASE_OUT)
+		tween.set_trans(Tween.TRANS_QUAD)
+
+# ============================================================
+# Phase 6: 睡眠/床交互提示 (mirror ui.js 的 updateSleepUI / updateBedPrompt)
+# ============================================================
+## 更新睡眠状态 UI (床提示 + 提示条)。
+func update_sleep_ui(sleeping: bool) -> void:
+	if _bed_prompt:
+		_bed_prompt.visible = sleeping
+	if _bed_prompt_label:
+		_bed_prompt_label.text = "睡觉中 · 按 E 起床" if sleeping else "按 E 上床睡觉"
+	if _hint_bar:
+		_hint_bar.visible = not sleeping
+
+## 更新床提示 (靠近空床时显示)。
+func update_bed_prompt() -> void:
+	if not _state:
+		return
+	var session: Dictionary = _state.session
+	var self_id: String = str(session.get("selfId", ""))
+	if self_id.is_empty():
+		return
+	if session.get("selfSleeping", false):
+		if _bed_prompt:
+			_bed_prompt.visible = true
+		return
+	# 检查是否有空床 (最近床)
+	var store: Dictionary = _state.store
+	var beds: Dictionary = store.get("beds", {})
+	var self_pos: Vector3 = store.get("localPos", Vector3.ZERO)
+	var in_range := false
+	for bed_id in beds.keys():
+		var bed = beds[bed_id]
+		if bed.get("sleeper", null) != null:
+			continue  # 有人, 不可选
+		var dist_sq: float = (self_pos.x - bed.x) * (self_pos.x - bed.x) + (self_pos.z - bed.z) * (self_pos.z - bed.z)
+		if dist_sq <= 12.25:  # 3.5^2 = 12.25 (interaction_range^2, mirror player.js)
+			in_range = true
+			break
+	if _bed_prompt:
+		_bed_prompt.visible = in_range
+	if _bed_prompt_label:
+		_bed_prompt_label.text = "按 E 上床睡觉" if in_range else ""
+
+# ============================================================
+# Phase 6: 坐标校准/漂移仪表 (mirror ui.js 的 drawDrift / updateCoordPanel)
+# ============================================================
+var _line_value := ""  # 当前折线段的 value (用于 drawDrift)
+
+func update_coord_panel(dt: float) -> void:
+	if not _state:
+		return
+	var session: Dictionary = _state.session
+	var store: Dictionary = _state.store
+
+	# 累积时间, 每 0.1s 更新一次 (mirror ui.js: session.cpAccum >= 0.1)
+	var accum: float = session.get("cpAccum", 0.0) + dt
+	if accum < 0.1:
+		session["cpAccum"] = accum
+		return
+	session["cpAccum"] = 0.0
+
+	var self_id: String = str(session.get("selfId", ""))
+	if self_id.is_empty():
+		if _drift_val:
+			_drift_val.text = "—"
+		return
+
+	# 漂移采样: |本机预测 - 服务器权威|
+	var local_pos: Vector3 = store.get("localPos", Vector3.ZERO)
+	var server_pos: Vector3 = store.get("serverPos", Vector3.ZERO)
+	var drift := local_pos.distance_to(server_pos)
+	session["lastDrift"] = drift
+
+	# 更新漂移值颜色 (mirror ui.js: good=signal, warn=amber)
+	var drift_good: bool = drift < 3.0
+	session["driftGood"] = drift_good
+	if _drift_val:
+		_drift_val.text = "%.1f" % drift
+		_drift_val.add_theme_color_override("font_color", C_SIGNAL if drift_good else C_AMBER)
+
+	# 推动画条 (driftBuf, 40 点缓冲, mirror ui.js: store.driftBuf.push)
+	var drift_buf: Array = store.get("driftBuf", [])
+	drift_buf.append(drift)
+	while drift_buf.size() > 40:
+		drift_buf.remove_at(0)
+	session["drift_buf"] = drift_buf
+
+	# 触发小地图重绘
+	if _minimap:
+		_minimap.queue_redraw()
+
+	# 触发drift meter重绘
+	if _drift_meter:
+		_drift_meter.queue_redraw()
+
+	# 更新坐标显示
+	if _cp_self_id:
+		_cp_self_id.text = "我的ID: %s" % [self_id]
+	if _cp_self_local:
+		_cp_self_local.text = "本机(预测): X%.1f Y%.1f Z%.1f" % [local_pos.x, local_pos.y, local_pos.z]
+	if _cp_self_server:
+		_cp_self_server.text = "服务器: X%.1f Y%.1f Z%.1f" % [server_pos.x, server_pos.y, server_pos.z]
+
+	# 更新其他玩家列表
+	if _cp_others:
+		for child in _cp_others.get_children():
+			child.queue_free()
+		var players: Dictionary = store.get("players", {})
+		var self_id_inner: String = str(session.get("selfId", ""))
+		var other_count := 0
+		var other_ids := []
+		for pid in players.keys():
+			if pid != self_id_inner:
+				other_ids.append(pid)
+				other_count += 1
+		if _toggle_others:
+			_toggle_others.text = "其他玩家 (%d) %s" % [other_count, "▴" if session.get("othersOpen", false) else "▾"]
+		if other_count == 0:
+			var empty_lbl := Label.new()
+			empty_lbl.text = "暂无其他玩家"
+			empty_lbl.add_theme_font_size_override("font_size", 10)
+			empty_lbl.add_theme_color_override("font_color", C_SYS)
+			_cp_others.add_child(empty_lbl)
+		else:
+			for pid in other_ids:
+				var p: Dictionary = players[pid]
+				var name_str := "%s: %.1f,%.1f,%.1f" % [pid, p.get("x", 0), p.get("y", 0), p.get("z", 0)]
+				var line := Label.new()
+				line.text = name_str
+				line.add_theme_font_size_override("font_size", 10)
+				line.add_theme_color_override("font_color", C_STEEL)
+				_cp_others.add_child(line)
+
+func _on_toggle_others_pressed() -> void:
+	if not _state:
+		return
+	var session: Dictionary = _state.session
+	var others_open: bool = not session.get("othersOpen", false)
+	session["othersOpen"] = others_open
+	if _others_wrap:
+		_others_wrap.visible = others_open
+	if _toggle_others:
+		var others_count: int = _online_players
+		_toggle_others.text = "其他玩家 (%d) %s" % [others_count, "▴" if others_open else "▾"]
+
+# ============================================================
+# Phase 6: 小地图 (mirror ui.js 的 drawMinimap)
+# ============================================================
+func draw_minimap() -> void:
+	if not _state or not _minimap:
+		return
+	# 触发小地图重绘
+	_minimap.queue_redraw()
+
+# ============================================================
+# Phase 6: 其他玩家状态管理
+# ============================================================
+var _online_players := 0
+
+## 更新在线玩家计数。
+func update_online_count(n: int) -> void:
+	_online_players = n
+	if _stat_online:
+		_stat_online.text = str(n)
+	if _toggle_others:
+		var others_open: bool = _state.session.get("othersOpen", false) if _state else false
+		_toggle_others.text = "其他玩家 (%d) %s" % [n, "▴" if others_open else "▾"]

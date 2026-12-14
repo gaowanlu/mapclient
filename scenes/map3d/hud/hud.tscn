@@ -1,9 +1,18 @@
-[gd_scene load_steps=5 format=3]
+[gd_scene load_steps=13 format=3]
 
 [ext_resource type="Script" path="res://scripts/map3d/ui_manager.gd" id="1_ui"]
 [ext_resource type="PackedScene" path="res://scenes/map3d/hud/telemetry_bar.tscn" id="2_telemetry"]
 [ext_resource type="PackedScene" path="res://scenes/map3d/hud/console_panel.tscn" id="3_console"]
 [ext_resource type="PackedScene" path="res://scenes/map3d/hud/chat_panel.tscn" id="4_chat"]
+[ext_resource type="PackedScene" path="res://scenes/map3d/hud/authority_panel.tscn" id="5_authority"]
+[ext_resource type="PackedScene" path="res://scenes/map3d/hud/hp_bar.tscn" id="6_hp"]
+[ext_resource type="PackedScene" path="res://scenes/map3d/hud/killfeed.tscn" id="7_killfeed"]
+[ext_resource type="PackedScene" path="res://scenes/map3d/hud/stats_bar.tscn" id="8_stats"]
+[ext_resource type="PackedScene" path="res://scenes/map3d/hud/minimap.tscn" id="9_minimap"]
+[ext_resource type="PackedScene" path="res://scenes/map3d/hud/damage_flash.tscn" id="10_damage"]
+[ext_resource type="PackedScene" path="res://scenes/map3d/hud/bed_prompt.tscn" id="11_bed"]
+[ext_resource type="PackedScene" path="res://scenes/map3d/hud/hint_bar.tscn" id="12_hint"]
+[ext_resource type="PackedScene" path="res://scenes/map3d/hud/crosshair.tscn" id="13_crosshair"]
 
 [node name="Hud" type="Control"]
 layout_mode = 3
@@ -20,3 +29,21 @@ script = ExtResource("1_ui")
 [node name="ConsolePanel" parent="." instance=ExtResource("3_console")]
 
 [node name="ChatPanel" parent="." instance=ExtResource("4_chat")]
+
+[node name="AuthorityPanel" parent="." instance=ExtResource("5_authority")]
+
+[node name="HPBar" parent="." instance=ExtResource("6_hp")]
+
+[node name="Killfeed" parent="." instance=ExtResource("7_killfeed")]
+
+[node name="StatsBar" parent="." instance=ExtResource("8_stats")]
+
+[node name="Minimap" parent="." instance=ExtResource("9_minimap")]
+
+[node name="DamageFlash" parent="." instance=ExtResource("10_damage")]
+
+[node name="BedPrompt" parent="." instance=ExtResource("11_bed")]
+
+[node name="HintBar" parent="." instance=ExtResource("12_hint")]
+
+[node name="Crosshair" parent="." instance=ExtResource("13_crosshair")]
