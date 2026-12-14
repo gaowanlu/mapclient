@@ -22,6 +22,7 @@ const InputManagerScript = preload("res://scripts/map3d/input_manager.gd")
 var _state: Node
 var _net: Node
 var _ui: Node
+var _scene_builder: Node
 var _player_controller: Node
 var _world_builder: Node
 var _weapons: Node
@@ -42,9 +43,6 @@ var _edit_version: LineEdit
 # ---- RTT 探测定时器 ----
 var _rtt_timer: Timer
 
-# ---- 输入发送定时器 ----
-var _input_timer: Timer
-
 # ============================================================
 # 初始化
 # ============================================================
@@ -59,6 +57,9 @@ func _ready() -> void:
 	add_child(_net)
 	_net.init(_state)
 
+	# 缓存 SceneBuilder 引用 (用于访问 camera/view_model 等节点)
+	_scene_builder = get_node_or_null("SceneBuilder")
+
 	# 获取 UI 管理器引用 (hud.tscn 的根 Control, 挂载 ui_manager.gd)
 	# 注意: 必须先获取 _ui 引用, 再传给 world_builder/player_controller/weapons 的 init()
 	_ui = get_node_or_null("HUD/Hud")
@@ -69,19 +70,19 @@ func _ready() -> void:
 	_world_builder = WorldBuilderScript.new()
 	_world_builder.name = "WorldBuilder"
 	add_child(_world_builder)
-	_world_builder.init(self, _state, get_node_or_null("SceneBuilder"), _ui)
+	_world_builder.init(self, _state, _scene_builder, _ui)
 
 	# 创建 player_controller 子节点 (用于玩家移动/碰撞/相机/床交互)
 	_player_controller = PlayerControllerScript.new()
 	_player_controller.name = "PlayerController"
 	add_child(_player_controller)
-	_player_controller.init(self, _state, _net, get_node_or_null("SceneBuilder"), _ui, _world_builder)
+	_player_controller.init(self, _state, _net, _scene_builder, _ui, _world_builder)
 
 	# 创建 weapons 子节点 (用于射击/曳光/墙体火花/命中特效/伤害数字/子弹实体)
 	_weapons = WeaponsScript.new()
 	_weapons.name = "Weapons"
 	add_child(_weapons)
-	_weapons.init(self, _state, _net, get_node_or_null("SceneBuilder"), _ui)
+	_weapons.init(self, _state, _net, _scene_builder, _ui)
 
 	# 创建 input_manager 子节点 (用于键盘/鼠标/触控输入)
 	_input_manager = InputManagerScript.new()
@@ -98,6 +99,9 @@ func _ready() -> void:
 	# 注册消息处理
 	_register_message_handlers()
 
+	# 注册连接状态回调 (mirror main.js:37-41)
+	_wire_net_callbacks()
+
 	# 启动 RTT 探测定时器
 	_rtt_timer = Timer.new()
 	_rtt_timer.wait_time = Config.RTT_INTERVAL / 1000.0
@@ -105,23 +109,9 @@ func _ready() -> void:
 	add_child(_rtt_timer)
 	_rtt_timer.start()
 
-	# 启动输入发送定时器 (Phase 1 stub)
-	_input_timer = Timer.new()
-	_input_timer.wait_time = Config.INPUT_SEND_INTERVAL / 1000.0
-	_input_timer.timeout.connect(_on_input_timer_timeout)
-	add_child(_input_timer)
-	_input_timer.start()
-
 	# 初始日志
 	if _ui:
 		_ui.log("✓ AVANT FPS 已初始化 (地面 Y=" + str(_state.session.get("GROUND_Y")) + ")")
-
-# ============================================================
-# 输入发送定时器回调 (80ms 间隔, mirror main.js:298-336)
-# ============================================================
-func _on_input_timer_timeout() -> void:
-	# Phase 1 stub: 暂不发送输入, 等待 Phase 7 完成输入系统
-	pass
 
 # ============================================================
 # 控制台节点缓存
@@ -189,6 +179,7 @@ func _register_message_handlers() -> void:
 	_net.on_message(ProtoCmdScript.ProtoCmd.CS_RES_MAP3D_PONG, _on_message_pong)
 	_net.on_message(ProtoCmdScript.ProtoCmd.CS_MAP3D_NOTIFY_INIT_DATA, _on_message_init_data)
 	_net.on_message(ProtoCmdScript.ProtoCmd.CS_MAP3D_NOTIFY_STATE_DATA, _on_message_state_data)
+	_net.on_message(ProtoCmdScript.ProtoCmd.CS_MAP3D_ENTER_RES, _on_message_enter_res)
 	_net.on_message(ProtoCmdScript.ProtoCmd.CS_MAP3D_NOTIFY_MAP_DATA, _on_message_map_data)
 	_net.on_message(ProtoCmdScript.ProtoCmd.CS_MAP3D_NOTIFY_SLEEP, _on_message_sleep)
 	# ---- Phase 5: 武器与战斗 ----
@@ -197,6 +188,39 @@ func _register_message_handlers() -> void:
 	_net.on_message(ProtoCmdScript.ProtoCmd.CS_MAP3D_NOTIFY_BULLET_WALL_HIT, _on_message_bullet_wall_hit)
 	_net.on_message(ProtoCmdScript.ProtoCmd.CS_MAP3D_NOTIFY_HIT_PLAYER, _on_message_hit_player)
 	_net.on_message(ProtoCmdScript.ProtoCmd.CS_MAP3D_NOTIFY_PLAYER_HURT, _on_message_player_hurt)
+
+# ============================================================
+# 连接状态回调 (mirror main.js:37-41)
+# ============================================================
+func _wire_net_callbacks() -> void:
+	_net.on_open(_on_net_open)
+	_net.on_close(_on_net_close)
+	_net.on_error(_on_net_error)
+	_net.on_decode_fail(_on_net_decode_fail)
+	_net.on_sent(_on_net_sent)
+
+func _on_net_open() -> void:
+	if _ui:
+		_ui.log("✓ WS 已连接")
+		_ui.set_conn("online")
+
+func _on_net_close(code: int, reason: String) -> void:
+	if _ui:
+		_ui.log("✗ WS 断开 [%d] %s" % [code, reason])
+		_ui.set_conn("offline")
+
+func _on_net_error(err: String) -> void:
+	if _ui:
+		_ui.log("✗ WS 错误: %s" % err)
+		_ui.set_conn("error")
+
+func _on_net_decode_fail(err: String) -> void:
+	if _ui:
+		_ui.log("✗ 解包失败: %s" % err)
+
+func _on_net_sent() -> void:
+	if _ui:
+		_ui.mark_seq()
 
 # ============================================================
 # 控制台按钮回调
@@ -336,9 +360,10 @@ func _on_message_pong(_cmd: int, payload: PackedByteArray) -> void:
 	if data.is_empty():
 		return
 
-	var server_time := int(data.get("serverTime"))
+	# mirror main.js:259: rtt = Date.now() - Number(o.clientTime)
+	# (客户端时钟的往返 elapsed, 不是 serverTime - clientTime)
 	var client_time := int(data.get("clientTime"))
-	var rtt := server_time - client_time
+	var rtt := Time.get_ticks_msec() - client_time
 	if rtt < 0:
 		return
 
@@ -430,6 +455,10 @@ func _on_message_state_data(_cmd: int, payload: PackedByteArray) -> void:
 	var local_player_id = _my_id()
 	var server_pos = _state.store.get("serverPos", Vector3.ZERO)
 
+	# 更新在线玩家计数 (mirror main.js: dom.online + dom.telemOnline)
+	if _ui:
+		_ui.update_online(players_data.size())
+
 	for p in players_data:
 		var pid = str(p.get("userId", ""))
 		var world_x: float = float(p.get("x", 0))
@@ -452,18 +481,21 @@ func _on_message_state_data(_cmd: int, payload: PackedByteArray) -> void:
 			server_pos = Vector3(local_x, local_y, local_z)
 			_state.store["serverPos"] = server_pos
 
-			# 更新 HP
+			# 更新 HP (mirror main.js: session.myHp = p.hp; updateHpUI())
 			var old_hp = int(_state.session.get("myHp", 0))
 			var new_hp = int(p.get("hp", 200))
 			var new_max_hp = int(p.get("maxHp", 200))
 			_state.session["myHp"] = new_hp
 			_state.session["myMaxHp"] = new_max_hp
 
-			# 检测 HP 变化 (用于击杀/死亡计数)
+			if _ui:
+				_ui.update_hp_ui()
+
+			# 检测 HP 变化 (用于击杀/死亡计数, mirror main.js: killfeed("你已阵亡"))
 			if old_hp > 0 and new_hp == 0:
 				_state.session["deaths"] = int(_state.session.get("deaths", 0)) + 1
 				if _ui:
-					_ui.log("你已阵亡")
+					_ui.killfeed("你已阵亡")
 		else:
 			# 其他玩家: 更新 targetPos (用于插值)
 			var players = _state.store.get("players", {})
@@ -484,11 +516,11 @@ func _on_message_state_data(_cmd: int, payload: PackedByteArray) -> void:
 				pm["hp"] = new_hp
 				pm["max_hp"] = int(p.get("maxHp", 0))
 
-				# 检测击杀: 其他玩家 HP 从 >0 降到 0 (被击杀)
+				# 检测击杀: 其他玩家 HP 从 >0 降到 0 (被击杀, mirror main.js: killfeed)
 				if old_hp > 0 and new_hp == 0:
 					_state.session["kills"] = int(_state.session.get("kills", 0)) + 1
 					if _ui:
-						_ui.log("你击杀了 " + pid)
+						_ui.killfeed("你击杀了 " + pid)
 
 	# 移除不再在线的玩家
 	var current_ids := []
@@ -510,6 +542,21 @@ func _on_message_state_data(_cmd: int, payload: PackedByteArray) -> void:
 
 func _my_id() -> String:
 	return str(_state.session.get("selfId", ""))
+
+## 进入地图结果 (mirror main.js:132-142)
+func _on_message_enter_res(_cmd: int, payload: PackedByteArray) -> void:
+	var data := _decode_message(payload, "ProtoCSMap3DEnterRes")
+	if data.is_empty():
+		return
+	var ret := int(data.get("ret", 0))
+	if ret == 0:
+		if _ui:
+			_ui.update_map(int(data.get("mapId", 0)))
+			_ui.set_console(false)
+	else:
+		if _ui:
+			var extra := "(地图人数已满)" if ret == 1005 else ""
+			_ui.log("✗ 进入地图失败: ret=%d%s" % [ret, extra])
 
 func _on_message_map_data(_cmd: int, payload: PackedByteArray) -> void:
 	var data := _decode_message(payload, "ProtoCSMap3DNotifyMapData")
@@ -586,7 +633,7 @@ func _on_message_sleep(_cmd: int, payload: PackedByteArray) -> void:
 		_state.session["selfSleepBedId"] = bed_id if will_sleep else null
 
 		if will_sleep:
-			# 睡觉中: 位置锁定在床上
+			# 睡觉中: 位置锁定在床上 (mirror main.js: store.localPos.set / serverPos.set / velY.v=0 / onGround=true)
 			var world_x: float = float(data.get("x", 0))
 			var world_y: float = float(data.get("y", 0))
 			var world_z: float = float(data.get("z", 0))
@@ -598,26 +645,28 @@ func _on_message_sleep(_cmd: int, payload: PackedByteArray) -> void:
 			else:
 				local_pos.x = world_x
 				local_pos.z = world_z
-			local_pos.y = float(data.get("y", 0))
+			local_pos.y = world_y
 			_state.store["localPos"] = local_pos
 			_state.store["serverPos"] = local_pos
 			var vel_y = _state.store.get("velY", {"v": 0.0})
 			vel_y.v = 0.0
 			_state.store["velY"] = vel_y
 			_state.session["onGround"] = true
-		else:
+			# 隐藏枪 (mirror main.js: viewModel.visible = false)
+			if _scene_builder:
+				var view_model = _scene_builder.get_view_model()
+				if view_model:
+					view_model.visible = false
 			if _ui:
-				_ui.log("已下床")
-
-func _on_message_position(_cmd: int, payload: PackedByteArray) -> void:
-	var data := _decode_message(payload, "ProtoCSMap3DNotifyPosition")
-	if data.is_empty():
-		return
-
-func _on_message_leave(_cmd: int, payload: PackedByteArray) -> void:
-	var data := _decode_message(payload, "ProtoCSMap3DNotifyLeave")
-	if data.is_empty():
-		return
+				_ui.update_sleep_ui(true)
+		else:
+			# 显示枪 (mirror main.js: viewModel.visible = true)
+			if _scene_builder:
+				var view_model = _scene_builder.get_view_model()
+				if view_model:
+					view_model.visible = true
+			if _ui:
+				_ui.update_sleep_ui(false)
 
 # ============================================================
 # Phase 5: 武器与战斗 消息处理 (mirror main.js:172-226)
@@ -709,7 +758,7 @@ func _on_message_hit_player(_cmd: int, payload: PackedByteArray) -> void:
 	var damage := int(data.get("damage", 0))
 	var bullet_id := str(data.get("bulletId", ""))
 	if _ui:
-		_ui.log("你被击中 → -%dHP" % damage)
+		_ui.killfeed("你被击中 → -%dHP" % damage)
 	if _weapons:
 		_weapons.create_hit_effect(local_pos.x, local_pos.y, local_pos.z)
 		_weapons.cleanup_bullet(bullet_id) # 服务器已判灭, 立即移除子弹球, 避免残留
@@ -730,39 +779,23 @@ func _on_message_player_hurt(_cmd: int, payload: PackedByteArray) -> void:
 	var hp := int(data.get("hp", 0))
 	var max_hp := int(data.get("maxHp", 0))
 
-	# 更新自己或目标玩家的 HP (用于击杀/死亡计数)
+	# mirror main.js: 只更新自己的 HP; 其他玩家的 HP 由 STATE_DATA 周期同步
 	if target_id == my_id:
 		_state.session["myHp"] = hp
 		_state.session["myMaxHp"] = max_hp
 		if _ui:
-			_ui.update_user(_my_id())  # 触发日志更新
+			_ui.update_hp_ui()
+			_ui.flash_damage()
 		if hp <= 0:
 			_state.session["deaths"] = int(_state.session.get("deaths", 0)) + 1
 			if _ui:
-				_ui.log("你已阵亡")
-	# TODO: Phase 6 实现 updateHpUI() / flashDamage() / killfeed()
-	# 目前这些 UI 方法尚未实现, 留作扩展点
+				_ui.killfeed("你已阵亡")
 
-	# 更新目标玩家模型 HP (用于击杀计数)
+	# 伤害数字 (mirror main.js: 对任何目标显示, 包括自己)
 	var players: Dictionary = _state.store.get("players", {})
 	if players.has(target_id):
-		var pm: Dictionary = players[target_id]
-		var old_hp: int = int(pm.get("hp", 0))
-		pm["hp"] = hp
-		pm["max_hp"] = max_hp
-		# 检测击杀: 其他玩家 HP 从 >0 降到 0
-		if old_hp > 0 and hp == 0:
-			_state.session["kills"] = int(_state.session.get("kills", 0)) + 1
-			if _ui:
-				_ui.log("你击杀了 %s" % target_id)
-
-	# 发送伤害数字 (本地玩家不显示自己的伤害数字)
-	if _weapons and target_id != my_id:
-		_weapons.show_damage_number(local_pos.x, local_pos.y + 3.0, local_pos.z, damage)
-
-# ============================================================
-# 工具函数
-# ============================================================
+		if _weapons:
+			_weapons.show_damage_number(local_pos.x, local_pos.y + 3.0, local_pos.z, damage)
 
 # ============================================================
 # 工具函数
@@ -806,10 +839,6 @@ func _process(delta: float) -> void:
 	# 更新坐标面板 (mirror main.js: updateCoordPanel(dt))
 	if _ui and _ui.has_method("update_coord_panel"):
 		_ui.update_coord_panel(delta)
-	
-	# 更新生命条 (mirror main.js: updateHpUI())
-	if _ui and _ui.has_method("update_hp_ui"):
-		_ui.update_hp_ui()
 	
 	# 更新小地图 (mirror main.js: drawMinimap())
 	if _ui and _ui.has_method("draw_minimap"):

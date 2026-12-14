@@ -81,6 +81,9 @@ var _hint_bar: Control
 var _hint_label: Label
 var _crosshair: Control
 
+# ---- 在线玩家计数 (mirror ui.js 的 dom.online / dom.telemOnline) ----
+var _online_players := 0
+
 # ---- 日志缓冲 (mirror dom.log 的 textContent, 上限 3000 字符) ----
 var _log_text := ""
 const LOG_MAX_LEN := 3000
@@ -281,9 +284,13 @@ func mark_seq() -> void:
 	if _tval_seq and _state:
 		_tval_seq.text = str(_state.session.get("lastSeq"))
 
+## 更新在线玩家计数 (mirror ui.js: dom.online + dom.telemOnline)。
 func update_online(n: int) -> void:
+	_online_players = n
 	if _tval_online:
 		_tval_online.text = str(n)
+	if _stat_online:
+		_stat_online.text = str(n)
 
 func update_user(id: String) -> void:
 	if _tval_user:
@@ -544,9 +551,7 @@ func _on_toggle_others_pressed() -> void:
 	session["othersOpen"] = others_open
 	if _others_wrap:
 		_others_wrap.visible = others_open
-	if _toggle_others:
-		var others_count: int = _online_players
-		_toggle_others.text = "其他玩家 (%d) %s" % [others_count, "▴" if others_open else "▾"]
+	# mirror ui.js: 点击只切换可见性; 按钮文本由 updateCoordPanel 每 100ms 刷新
 
 # ============================================================
 # Phase 6: 小地图 (mirror ui.js 的 drawMinimap)
@@ -556,17 +561,3 @@ func draw_minimap() -> void:
 		return
 	# 触发小地图重绘
 	_minimap.queue_redraw()
-
-# ============================================================
-# Phase 6: 其他玩家状态管理
-# ============================================================
-var _online_players := 0
-
-## 更新在线玩家计数。
-func update_online_count(n: int) -> void:
-	_online_players = n
-	if _stat_online:
-		_stat_online.text = str(n)
-	if _toggle_others:
-		var others_open: bool = _state.session.get("othersOpen", false) if _state else false
-		_toggle_others.text = "其他玩家 (%d) %s" % [n, "▴" if others_open else "▾"]
