@@ -13,11 +13,15 @@ const Config = preload("res://scripts/map3d/config.gd")
 const ProtoCmdScript = preload("res://scripts/proto_res/proto_cmd.gd")
 const StateScript = preload("res://scripts/map3d/state.gd")
 const NetScript = preload("res://scripts/map3d/net.gd")
+const PlayerControllerScript = preload("res://scripts/map3d/player_controller.gd")
+const WorldBuilderScript = preload("res://scripts/map3d/world_builder.gd")
 
 # ---- 子节点引用 ----
 var _state: Node
 var _net: Node
 var _ui: Node
+var _player_controller: Node
+var _world_builder: Node
 
 # ---- 控制台按钮 (缓存) ----
 var _btn_connect: Button
@@ -50,6 +54,18 @@ func _ready() -> void:
 	_net.name = "Net"
 	add_child(_net)
 	_net.init(_state)
+
+	# 创建 world_builder 子节点 (用于构建地图/床)
+	_world_builder = WorldBuilderScript.new()
+	_world_builder.name = "WorldBuilder"
+	add_child(_world_builder)
+	_world_builder.init(self, _state, get_node_or_null("SceneBuilder"), _ui)
+
+	# 创建 player_controller 子节点 (用于玩家移动/碰撞/相机/床交互)
+	_player_controller = PlayerControllerScript.new()
+	_player_controller.name = "PlayerController"
+	add_child(_player_controller)
+	_player_controller.init(self, _state, _net, get_node_or_null("SceneBuilder"), _ui, _world_builder)
 
 	# 获取 UI 管理器引用 (hud.tscn 的根 Control, 挂载 ui_manager.gd)
 	_ui = get_node_or_null("HUD/Hud")
@@ -147,6 +163,12 @@ func _register_message_handlers() -> void:
 	_net.on_message(ProtoCmdScript.ProtoCmd.CS_RES_CREATE_USER, _on_message_create_user)
 	_net.on_message(ProtoCmdScript.ProtoCmd.CS_MAP3D_NOTIFY_CHAT, _on_message_chat)
 	_net.on_message(ProtoCmdScript.ProtoCmd.CS_RES_MAP3D_PONG, _on_message_pong)
+	_net.on_message(ProtoCmdScript.ProtoCmd.CS_MAP3D_NOTIFY_INIT_DATA, _on_message_init_data)
+	_net.on_message(ProtoCmdScript.ProtoCmd.CS_MAP3D_NOTIFY_STATE_DATA, _on_message_state_data)
+	_net.on_message(ProtoCmdScript.ProtoCmd.CS_MAP3D_NOTIFY_MAP_DATA, _on_message_map_data)
+	_net.on_message(ProtoCmdScript.ProtoCmd.CS_MAP3D_NOTIFY_SLEEP, _on_message_sleep)
+	_net.on_message(ProtoCmdScript.ProtoCmd.CS_MAP3D_NOTIFY_POSITION, _on_message_position)
+	_net.on_message(ProtoCmdScript.ProtoCmd.CS_MAP3D_NOTIFY_LEAVE, _on_message_leave)
 
 # ============================================================
 # 控制台按钮回调
@@ -313,14 +335,265 @@ func _on_rtt_timer_timeout() -> void:
 	_net.send("ProtoCSReqMap3DPing", msg, ProtoCmdScript.ProtoCmd.CS_REQ_MAP3D_PING)
 
 # ============================================================
-# 输入发送定时器 (Phase 1 stub)
+# 初始化/状态/地图/睡眠 消息处理 (mirror main.js:55-254)
 # ============================================================
-func _on_input_timer_timeout() -> void:
-	# Phase 1: 没有玩家, 所以只更新 lastSeq
-	var last_seq: int = _state.session.get("lastSeq")
-	if last_seq == null:
-		last_seq = 0
-	_state.session["lastSeq"] = int(last_seq) + 1
+func _on_message_init_data(_cmd: int, payload: PackedByteArray) -> void:
+	var data := _decode_message(payload, "ProtoCSMap3DNotifyInitData")
+	if data.is_empty():
+		return
+
+	# 首次收到位置时检测坐标基准: 服务器返回绝对坐标(约 500000)则建立本地偏移。
+	# 注意: 玩家可能出生在环状防重叠偏移点上(不等于地图中心), 此处只是临时锚点,
+	# MAP_DATA 下发地图中心绝对坐标后会重新校准并平移已放置的位置。
+	var world_x: float = float(data.get("x", 0))
+	var world_z: float = float(data.get("z", 0))
+
+	if not _state.session.get("offsetReady", false) and (abs(world_x) > 10000 or abs(world_z) > 10000):
+		var coord_offset = _state.store.get("coordOffset", {"x": 0.0, "z": 0.0})
+		coord_offset.x = world_x
+		coord_offset.z = world_z
+		_state.store["coordOffset"] = coord_offset
+		_state.session["offsetReady"] = true
+		if _ui:
+			_ui.log("✓ 坐标预校准(出生点锚点): (" + str(world_x) + "," + str(world_z) + ")→(0,0), 等待地图中心精确校准")
+
+	# 本地坐标 (已偏移)
+	var local_pos = _state.store.get("localPos", Vector3.ZERO)
+	local_pos.x = world_x - _state.store.get("coordOffset", {"x": 0.0}).x
+	local_pos.y = float(data.get("y", 0)) / Config.MAP_DATA_SCALE
+	local_pos.z = world_z - _state.store.get("coordOffset", {"z": 0.0}).z
+	_state.store["localPos"] = local_pos
+
+	var server_pos = _state.store.get("serverPos", Vector3.ZERO)
+	server_pos = local_pos
+	_state.store["serverPos"] = server_pos
+
+	_state.session["selfId"] = str(data.get("userId", ""))
+	_state.session["entered_map"] = true
+	_state.session["current_id"] = str(data.get("userId", ""))
+
+	# 创建自己玩家的模型 (mirror main.js:68-77)
+	var players = _state.store.get("players", {})
+	var my_id = _my_id()
+	if not players.has(my_id):
+		if _player_controller:
+			var pm = _player_controller.create_player_mesh(true, my_id)
+			players[my_id] = pm
+
+	if players.has(my_id):
+		var pm = players[my_id]
+		if pm.get("group") and is_instance_valid(pm["group"]):
+			pm["group"].position = local_pos
+		if pm.get("prev_pos") != null:
+			pm["prev_pos"] = local_pos
+		if pm.get("target_pos") != null:
+			pm["target_pos"] = local_pos
+
+	# 构建地图 (mirror main.js:169)
+	if _world_builder:
+		_world_builder.build_map_from_server(data)
+
+func _on_message_state_data(_cmd: int, payload: PackedByteArray) -> void:
+	var data := _decode_message(payload, "ProtoCSMap3DNotifyStateData")
+	if data.is_empty():
+		return
+
+	var players_data = data.get("players", [])
+	var local_player_id = _my_id()
+	var server_pos = _state.store.get("serverPos", Vector3.ZERO)
+
+	for p in players_data:
+		var pid = str(p.get("userId", ""))
+		var world_x: float = float(p.get("x", 0))
+		var world_y: float = float(p.get("y", 0))
+		var world_z: float = float(p.get("z", 0))
+
+		# 坐标转换 (mirror state.js 的 loc())
+		var local_x = world_x
+		var local_y = world_y
+		var local_z = world_z
+		if _state.session.get("offsetReady", false):
+			var coord_offset = _state.store.get("coordOffset", {"x": 0.0, "z": 0.0})
+			local_x = world_x - coord_offset.x
+			local_z = world_z - coord_offset.z
+
+		var is_local = (pid == local_player_id)
+
+		if is_local:
+			# 本地玩家: 更新 serverPos (用于服务器权威校正)
+			server_pos = Vector3(local_x, local_y, local_z)
+			_state.store["serverPos"] = server_pos
+
+			# 更新 HP
+			var old_hp = int(_state.session.get("myHp", 0))
+			var new_hp = int(p.get("hp", 200))
+			var new_max_hp = int(p.get("maxHp", 200))
+			_state.session["myHp"] = new_hp
+			_state.session["myMaxHp"] = new_max_hp
+
+			# 检测 HP 变化 (用于击杀/死亡计数)
+			if old_hp > 0 and new_hp == 0:
+				_state.session["deaths"] = int(_state.session.get("deaths", 0)) + 1
+				if _ui:
+					_ui.log("你已阵亡")
+		else:
+			# 其他玩家: 更新 targetPos (用于插值)
+			var players = _state.store.get("players", {})
+			if not players.has(pid):
+				# 创建玩家模型
+				if _player_controller:
+					var pm = _player_controller.create_player_mesh(false, pid)
+					players[pid] = pm
+					_state.store["players"] = players
+
+			if players.has(pid):
+				var pm = players[pid]
+				pm["target_pos"] = Vector3(local_x, local_y, local_z)
+
+				# 更新 HP
+				var old_hp = int(pm.get("hp", 0))
+				var new_hp = int(p.get("hp", 0))
+				pm["hp"] = new_hp
+				pm["max_hp"] = int(p.get("maxHp", 0))
+
+				# 检测击杀: 其他玩家 HP 从 >0 降到 0 (被击杀)
+				if old_hp > 0 and new_hp == 0:
+					_state.session["kills"] = int(_state.session.get("kills", 0)) + 1
+					if _ui:
+						_ui.log("你击杀了 " + pid)
+
+	# 移除不再在线的玩家
+	var current_ids := []
+	for p in players_data:
+		current_ids.append(str(p.get("userId", "")))
+
+	var players = _state.store.get("players", {})
+	var to_remove := []
+	for pid in players.keys():
+		if not current_ids.has(pid) and pid != local_player_id:
+			to_remove.append(pid)
+
+	for pid in to_remove:
+		var pm = players[pid]
+		if pm.get("group") and is_instance_valid(pm["group"]):
+			pm["group"].queue_free()
+		players.erase(pid)
+	_state.store["players"] = players
+
+func _my_id() -> String:
+	return str(_state.session.get("selfId", ""))
+
+func _on_message_map_data(_cmd: int, payload: PackedByteArray) -> void:
+	var data := _decode_message(payload, "ProtoCSMap3DNotifyMapData")
+	if data.is_empty():
+		return
+
+	# 用服务器下发的地图中心绝对坐标精确校准本地原点。
+	# INIT_DATA 的锚点是玩家自己的出生点(环状防重叠, 可能偏离中心最多约 14 单位),
+	# 这里重新锚定到地图中心, 并按锚点差平移所有已放置的位置(人物/子弹), 保证与服务器坐标一致。
+	var center_x: float = float(data.get("centerX", 0))
+	var center_z: float = float(data.get("centerZ", 0))
+
+	if abs(center_x) > 10000 or abs(center_z) > 10000:
+		var coord_offset = _state.store.get("coordOffset", {"x": 0.0, "z": 0.0})
+		var old_offset_x: float = coord_offset.x
+		var old_offset_z: float = coord_offset.z
+		var dx: float = center_x - old_offset_x
+		var dz: float = center_z - old_offset_z
+
+		coord_offset.x = center_x
+		coord_offset.z = center_z
+		_state.store["coordOffset"] = coord_offset
+		_state.session["offsetReady"] = true
+
+		if dx != 0 or dz != 0:
+			# 平移所有已放置的位置
+			var local_pos = _state.store.get("localPos", Vector3.ZERO)
+			local_pos.x -= dx
+			local_pos.z -= dz
+			_state.store["localPos"] = local_pos
+
+			var server_pos = _state.store.get("serverPos", Vector3.ZERO)
+			server_pos.x -= dx
+			server_pos.z -= dz
+			_state.store["serverPos"] = server_pos
+
+			var players = _state.store.get("players", {})
+			for pid in players.keys():
+				var pm = players[pid]
+				if pm.get("group") and is_instance_valid(pm["group"]):
+					var group_pos = pm["group"].position
+					group_pos.x -= dx
+					group_pos.z -= dz
+				if pm.get("prev_pos") != null:
+					pm["prev_pos"].x -= dx
+					pm["prev_pos"].z -= dz
+				if pm.get("target_pos") != null:
+					pm["target_pos"].x -= dx
+					pm["target_pos"].z -= dz
+
+			if _ui:
+				_ui.log("✓ 坐标校准(地图中心): (" + str(center_x) + "," + str(center_z) + ")→(0,0), 平移已放置位置 (" + str(-dx) + "," + str(-dz) + ")")
+
+	# 构建地图 (mirror main.js:169)
+	if _world_builder:
+		_world_builder.build_map_from_server(data)
+
+func _on_message_sleep(_cmd: int, payload: PackedByteArray) -> void:
+	var data := _decode_message(payload, "ProtoCSMap3DNotifySleep")
+	if data.is_empty():
+		return
+
+	var bed_id = str(data.get("bedId", ""))
+	var user_id = str(data.get("userId", ""))
+	var sleeping = bool(data.get("sleeping", false))
+
+	# 床占用状态
+	if _world_builder:
+		_world_builder.set_bed_sleeper(bed_id, user_id if sleeping else null)
+
+	if user_id == _my_id() or user_id == _state.session.get("selfId", null):
+		var will_sleep = sleeping
+		_state.session["selfSleeping"] = will_sleep
+		_state.session["selfSleepBedId"] = bed_id if will_sleep else null
+
+		if will_sleep:
+			# 睡觉中: 位置锁定在床上
+			var world_x: float = float(data.get("x", 0))
+			var world_y: float = float(data.get("y", 0))
+			var world_z: float = float(data.get("z", 0))
+			var local_pos = _state.store.get("localPos", Vector3.ZERO)
+			if _state.session.get("offsetReady", false):
+				var coord_offset = _state.store.get("coordOffset", {"x": 0.0, "z": 0.0})
+				local_pos.x = world_x - coord_offset.x
+				local_pos.z = world_z - coord_offset.z
+			else:
+				local_pos.x = world_x
+				local_pos.z = world_z
+			local_pos.y = float(data.get("y", 0))
+			_state.store["localPos"] = local_pos
+			_state.store["serverPos"] = local_pos
+			var vel_y = _state.store.get("velY", {"v": 0.0})
+			vel_y.v = 0.0
+			_state.store["velY"] = vel_y
+			_state.session["onGround"] = true
+		else:
+			if _ui:
+				_ui.log("已下床")
+
+func _on_message_position(_cmd: int, payload: PackedByteArray) -> void:
+	var data := _decode_message(payload, "ProtoCSMap3DNotifyPosition")
+	if data.is_empty():
+		return
+
+func _on_message_leave(_cmd: int, payload: PackedByteArray) -> void:
+	var data := _decode_message(payload, "ProtoCSMap3DNotifyLeave")
+	if data.is_empty():
+		return
+
+# ============================================================
+# 工具函数
+# ============================================================
 
 # ============================================================
 # 工具函数

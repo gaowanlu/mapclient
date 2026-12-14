@@ -98,10 +98,11 @@ var store := {
 ## Godot: 接受带 x/y/z 键的 Dictionary, 返回校准后的 Dictionary。
 func loc(v: Dictionary) -> Dictionary:
 	if session.offsetReady:
+		var coord_offset = store.get("coordOffset", {"x": 0.0, "z": 0.0})
 		return {
-			"x": v.get("x", 0.0) - store.coordOffset.x,
+			"x": v.get("x", 0.0) - coord_offset.x,
 			"y": v.get("y", 0.0),
-			"z": v.get("z", 0.0) - store.coordOffset.z,
+			"z": v.get("z", 0.0) - coord_offset.z,
 		}
 	return {
 		"x": v.get("x", 0.0),
