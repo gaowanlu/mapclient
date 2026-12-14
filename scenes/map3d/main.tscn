@@ -1,0 +1,21 @@
+[gd_scene load_steps=2 format=3]
+
+[sub_resource type="Environment" id="Environment_map3d"]
+background_mode = 1
+background_color = Color(0.0392157, 0.0745098, 0.133333, 1)
+fog_enable = true
+fog_light_color = Color(0.0392157, 0.0745098, 0.133333, 1)
+fog_sun_color = Color(1, 1, 1, 1)
+fog_sun_amount = 0.5
+fog_density = 0.02
+fog_height = 10.0
+fog_height_density = 0.0
+fog_height_falloff = 0.0
+tonemap_mode = 3
+tonemap_exposure = 1.15
+tonemap_white = 1.0
+
+[node name="Main" type="Node3D"]
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Environment_map3d")
