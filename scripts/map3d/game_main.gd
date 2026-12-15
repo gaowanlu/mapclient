@@ -39,6 +39,7 @@ var _edit_url: LineEdit
 var _edit_user_id: LineEdit
 var _edit_password: LineEdit
 var _edit_version: LineEdit
+var _edit_map_id: LineEdit
 
 # ---- RTT 探测定时器 ----
 var _rtt_timer: Timer
@@ -124,7 +125,7 @@ func _cache_console_nodes() -> void:
 	if console == null:
 		return
 
-	var vbox := console.get_node_or_null("VBox")
+	var vbox := console.get_node_or_null("Scroll/VBox")
 	if vbox == null:
 		return
 
@@ -152,6 +153,10 @@ func _cache_console_nodes() -> void:
 	var field_version := vbox.get_node_or_null("FieldVersion")
 	if field_version:
 		_edit_version = field_version.get_node_or_null("FeditVersion")
+
+	var field_map_id := vbox.get_node_or_null("FieldMapId")
+	if field_map_id:
+		_edit_map_id = field_map_id.get_node_or_null("FeditMapId")
 
 # ============================================================
 # 控制台按钮 wiring
@@ -274,8 +279,19 @@ func _on_btn_enter_pressed() -> void:
 		_ui.log("✗ 进入地图失败: 尚未登录")
 		return
 
+	var map_id := Config.DEFAULT_MAP_ID
+	if _edit_map_id:
+		var map_id_str := _edit_map_id.text.strip_edges()
+		if map_id_str.is_empty():
+			_ui.log("✗ 进入地图失败: 地图 ID 不可为空")
+			return
+		if not map_id_str.is_valid_int():
+			_ui.log("✗ 进入地图失败: 地图 ID 必须为整数")
+			return
+		map_id = map_id_str.to_int()
+
 	var msg := {
-		"mapId": Config.DEFAULT_MAP_ID,
+		"mapId": map_id,
 	}
 	_net.send("ProtoCSMap3DEnterReq", msg, ProtoCmdScript.ProtoCmd.CS_MAP3D_ENTER_REQ)
 

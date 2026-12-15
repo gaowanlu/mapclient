@@ -85,6 +85,7 @@ func open(url: String) -> void:
 		push_error("Net: 未注入 state 节点, 无法连接")
 		_dispatch_error("state not injected")
 		return
+	ProtoLog.event("正在连接 " + url)
 	var ws := WebSocketPeer.new()
 	var err := ws.connect_to_url(url)
 	if err != OK:
@@ -106,6 +107,7 @@ func close() -> void:
 func send(type_name: String, obj: Dictionary, cmd: int) -> void:
 	var ws := _socket()
 	if ws == null or ws.get_ready_state() != WebSocketPeer.STATE_OPEN:
+		ProtoLog.warn("未连接, 已忽略发送 cmd=%d (%s)" % [cmd, type_name])
 		return
 	var pkg: PackedByteArray = _proto.encode(cmd, type_name, obj)
 	if pkg.is_empty():
@@ -115,6 +117,7 @@ func send(type_name: String, obj: Dictionary, cmd: int) -> void:
 	if err != OK:
 		push_error("Net: send failed: %d" % err)
 		return
+	ProtoLog.send(cmd, pkg, type_name)
 	for h in _sent_cbs:
 		h.call()
 
@@ -154,21 +157,26 @@ func _handle_packet(packet: PackedByteArray) -> void:
 		return
 	var cmd: int = decoded.cmd
 	var payload: PackedByteArray = decoded.protocol
+	ProtoLog.recv(cmd, payload)
 	if _msg_handlers.has(cmd):
 		_msg_handlers[cmd].call(cmd, payload)
-	# 未注册处理器的消息: 静默丢弃 (与 net.js 的 msgHandlers.get(cmd) 未命中分支一致)
+	else:
+		ProtoLog.warn("cmd=%d 无处理器, 已丢弃" % cmd)
 
 # ------------------------------------------------------------
 # 回调分发 (与 net.js 的 openCbs/closeCbs/errorCbs/failCbs/sentCbs 一致)
 # ------------------------------------------------------------
 func _dispatch_open() -> void:
+	ProtoLog.event("连接已建立")
 	for h in _open_cbs:
 		h.call()
 
 func _dispatch_close(code: int, reason: String) -> void:
+	ProtoLog.event("连接已断开 code=%d %s" % [code, reason])
 	for h in _close_cbs:
 		h.call(code, reason)
 
 func _dispatch_error(err: String) -> void:
+	ProtoLog.event("错误: " + err)
 	for h in _error_cbs:
 		h.call(err)

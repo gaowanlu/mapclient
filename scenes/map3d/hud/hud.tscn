@@ -11,7 +11,7 @@
 [ext_resource type="PackedScene" path="res://scenes/map3d/hud/minimap.tscn" id="9_minimap"]
 [ext_resource type="PackedScene" path="res://scenes/map3d/hud/damage_flash.tscn" id="10_damage"]
 [ext_resource type="PackedScene" path="res://scenes/map3d/hud/bed_prompt.tscn" id="11_bed"]
-[ext_resource type="PackedScene" path="res://scenes/map3d/hud/hint_bar.tscn" id="12_hint"]
+[ext_resource type="PackedScene" path="res://scenes/map3d/hud/settings_panel.tscn" id="12_settings"]
 [ext_resource type="PackedScene" path="res://scenes/map3d/hud/crosshair.tscn" id="13_crosshair"]
 [ext_resource type="PackedScene" path="res://scenes/map3d/hud/touch_controls.tscn" id="14_touch"]
 
@@ -45,7 +45,7 @@ script = ExtResource("1_ui")
 
 [node name="BedPrompt" parent="." instance=ExtResource("11_bed")]
 
-[node name="HintBar" parent="." instance=ExtResource("12_hint")]
+[node name="SettingsPanel" parent="." instance=ExtResource("12_settings")]
 
 [node name="Crosshair" parent="." instance=ExtResource("13_crosshair")]
 

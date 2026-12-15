@@ -42,15 +42,17 @@ func close() -> void:
 ## 返回 true 表示发送成功（已写入发送队列）。
 func send(cmd: int, payload: PackedByteArray) -> bool:
 	if not _connected:
-		push_warning("WsProtoClient: 未连接，发送被忽略")
+		ProtoLog.warn("未连接, 已忽略发送 cmd=%d" % cmd)
 		return false
 	var head := ProtoHeadRes.ProtoPackage.new()
 	head.set_cmd(cmd)
 	head.set_protocol(payload)
-	var err := socket.put_packet(head.to_bytes())
+	var wire := head.to_bytes()
+	var err := socket.put_packet(wire)
 	if err != OK:
 		push_error("WsProtoClient: send failed: %s" % err)
 		return false
+	ProtoLog.send(cmd, wire)
 	return true
 
 func _process(_delta: float) -> void:
@@ -63,6 +65,7 @@ func _poll() -> void:
 		WebSocketPeer.STATE_OPEN:
 			if not _connected:
 				_connected = true
+				ProtoLog.event("连接已建立")
 				signal_connected.emit()
 			while socket.get_available_packet_count():
 				var packet := socket.get_packet()
@@ -83,4 +86,7 @@ func _handle_packet(packet: PackedByteArray) -> void:
 	if err != ProtoCmdRes.PB_ERR.NO_ERRORS:
 		push_warning("WsProtoClient: 协议头解包失败 err=%d" % err)
 		return
-	signal_message.emit(head.get_cmd(), head.get_protocol())
+	var cmd: int = head.get_cmd()
+	var payload := head.get_protocol()
+	ProtoLog.recv(cmd, payload)
+	signal_message.emit(cmd, payload)

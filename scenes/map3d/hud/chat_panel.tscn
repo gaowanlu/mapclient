@@ -2,48 +2,76 @@
 
 [node name="ChatPanel" type="Control"]
 layout_mode = 3
-anchors_preset = 12
-anchor_top = 1.0
-anchor_left = 0.5
-anchor_right = 0.5
-offset_left = -270.0
-offset_top = -220.0
-offset_right = 270.0
-offset_bottom = -52.0
-grow_horizontal = 2
-grow_vertical = 0
-mouse_filter = 2
-
-[node name="VBox" type="VBoxContainer" parent="."]
-layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
-theme_override_constants/separation = 6
+grow_horizontal = 2
+grow_vertical = 2
 mouse_filter = 2
 
-[node name="ChatLog" type="RichTextLabel" parent="VBox"]
-layout_mode = 2
-custom_minimum_size = Vector2(0, 168)
-size_flags_vertical = 0
-theme_override_font_sizes/normal_font_size = 12
+[node name="ChatLog" type="RichTextLabel" parent="."]
+layout_mode = 1
+anchor_top = 0.0
+anchor_bottom = 0.0
+offset_left = 14.0
+offset_top = 222.0
+offset_right = 290.0
+offset_bottom = 308.0
+theme_override_font_sizes/normal_font_size = 11
+theme_override_colors/default_color = Color(0.776471, 0.839216, 0.941176, 1)
 bbcode_enabled = true
 scroll_following = true
 selection_enabled = false
 mouse_filter = 2
 
-[node name="ChatRow" type="HBoxContainer" parent="VBox"]
-layout_mode = 2
-theme_override_constants/separation = 6
+[node name="ChatInputBar" type="Control" parent="."]
+layout_mode = 1
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_top = -52.0
+offset_bottom = 0.0
+visible = false
 
-[node name="ChatInput" type="LineEdit" parent="VBox/ChatRow"]
+[node name="Bg" type="ColorRect" parent="ChatInputBar"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+color = Color(0.0235294, 0.0352941, 0.0627451, 0.85)
+
+[node name="Border" type="ColorRect" parent="ChatInputBar"]
+layout_mode = 1
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_top = 0.0
+offset_bottom = 1.0
+color = Color(0.435294, 0.913725, 0.690196, 0.35)
+
+[node name="Row" type="HBoxContainer" parent="ChatInputBar"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 12.0
+offset_top = 8.0
+offset_right = -12.0
+offset_bottom = -8.0
+theme_override_constants/separation = 8
+
+[node name="Prompt" type="Label" parent="ChatInputBar/Row"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.435294, 0.913725, 0.690196, 1)
+theme_override_font_sizes/font_size = 12
+text = "›"
+
+[node name="ChatInput" type="LineEdit" parent="ChatInputBar/Row"]
 layout_mode = 2
 size_flags_horizontal = 3
-placeholder_text = "输入消息，Enter 发送"
-max_length = 120
+placeholder_text = "输入消息…  (Enter 发送 · Esc 取消)"
 
-[node name="ChatSend" type="Button" parent="VBox/ChatRow"]
+[node name="ChatSend" type="Button" parent="ChatInputBar/Row"]
 layout_mode = 2
 modulate = Color(0.435294, 0.913725, 0.690196, 1)
-custom_minimum_size = Vector2(64, 0)
+custom_minimum_size = Vector2(56, 0)
 text = "发送"

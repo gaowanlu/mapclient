@@ -48,13 +48,17 @@ var _tval_seq: Label
 var _tval_rtt: Label
 var _tval_online: Label
 var _console_panel: Control
+var _console_back: Button
 var _chat_log: RichTextLabel
 var _chat_input: LineEdit
 var _chat_send: Button
+var _chat_input_bar: Control
 var _console_tab: Button
 
 # ---- Phase 6: 新增节点引用 ----
 var _authority_panel: Control
+var _authority_tab: Button
+var _authority_back: Button
 var _drift_meter: Control
 var _drift_val: Label
 var _cp_self_local: Label
@@ -77,8 +81,11 @@ var _damage_flash: Control
 var _damage_flash_rect: ColorRect
 var _bed_prompt: Control
 var _bed_prompt_label: Label
-var _hint_bar: Control
-var _hint_label: Label
+var _settings_panel: Control
+var _settings_tab: Button
+var _settings_back: Button
+var _settings_help_btn: Button
+var _settings_content: RichTextLabel
 var _crosshair: Control
 var _crosshair_tween: Tween  ## 准星 kick 动画 (重触发时先 kill 旧 tween)
 
@@ -94,6 +101,12 @@ var _chat_lines: Array = []
 
 # ---- 控制台展开/收起状态 (mirror dom.console 的 collapsed class) ----
 var _console_open := true
+
+# ---- 漂移面板(独立页面)展开/收起状态 ----
+var _authority_open := false
+
+# ---- 设置页面(独立页面)展开/收起状态 ----
+var _settings_open := false
 
 # ============================================================
 # 初始化 (由 orchestrator 调用)
@@ -134,20 +147,25 @@ func _cache_nodes() -> void:
 		_tval_rtt = telem.get_node_or_null("Row/SegRtt/TvalRtt")
 		_tval_online = telem.get_node_or_null("Row/SegOnline/TvalOnline")
 		_console_tab = telem.get_node_or_null("Row/ConsoleTab")
+		_authority_tab = telem.get_node_or_null("Row/AuthorityTab")
+		_settings_tab = telem.get_node_or_null("Row/SettingsTab")
 	var console := get_node_or_null("ConsolePanel")
 	if console:
 		_console_panel = console
-		_log = console.get_node_or_null("VBox/LogEdit")
+		_console_back = console.get_node_or_null("Scroll/VBox/Header/BtnBack")
+		_log = console.get_node_or_null("Scroll/VBox/LogEdit")
 	var chat := get_node_or_null("ChatPanel")
 	if chat:
-		_chat_log = chat.get_node_or_null("VBox/ChatLog")
-		_chat_input = chat.get_node_or_null("VBox/ChatRow/ChatInput")
-		_chat_send = chat.get_node_or_null("VBox/ChatRow/ChatSend")
+		_chat_log = chat.get_node_or_null("ChatLog")
+		_chat_input_bar = chat.get_node_or_null("ChatInputBar")
+		_chat_input = chat.get_node_or_null("ChatInputBar/Row/ChatInput")
+		_chat_send = chat.get_node_or_null("ChatInputBar/Row/ChatSend")
 	
 	# ---- Phase 6: 新增节点 ----
 	var authority := get_node_or_null("AuthorityPanel")
 	if authority:
 		_authority_panel = authority
+		_authority_back = authority.get_node_or_null("VBox/Head/BtnBack")
 		_drift_meter = authority.get_node_or_null("VBox/DriftMeter")
 		_drift_val = authority.get_node_or_null("VBox/DriftRow/DriftVal")
 		_cp_self_local = authority.get_node_or_null("VBox/CpSelfLocal")
@@ -189,10 +207,12 @@ func _cache_nodes() -> void:
 		_bed_prompt = bp
 		_bed_prompt_label = bp.get_node_or_null("Label")
 	
-	var hb := get_node_or_null("HintBar")
-	if hb:
-		_hint_bar = hb
-		_hint_label = hb.get_node_or_null("Label")
+	var settings := get_node_or_null("SettingsPanel")
+	if settings:
+		_settings_panel = settings
+		_settings_back = settings.get_node_or_null("VBox/Head/BtnBack")
+		_settings_help_btn = settings.get_node_or_null("VBox/MenuRow/BtnHelp")
+		_settings_content = settings.get_node_or_null("VBox/Content")
 	
 	var ch := get_node_or_null("Crosshair")
 	if ch:
@@ -206,6 +226,18 @@ func _wire_signals() -> void:
 		_chat_send.pressed.connect(_on_chat_send_pressed)
 	if _console_tab:
 		_console_tab.pressed.connect(_on_console_tab_pressed)
+	if _console_back:
+		_console_back.pressed.connect(_on_console_back_pressed)
+	if _authority_tab:
+		_authority_tab.pressed.connect(_on_authority_tab_pressed)
+	if _authority_back:
+		_authority_back.pressed.connect(_on_authority_back_pressed)
+	if _settings_tab:
+		_settings_tab.pressed.connect(_on_settings_tab_pressed)
+	if _settings_back:
+		_settings_back.pressed.connect(_on_settings_back_pressed)
+	if _settings_help_btn:
+		_settings_help_btn.pressed.connect(show_operation_help)
 	if _toggle_others:
 		_toggle_others.pressed.connect(_on_toggle_others_pressed)
 
@@ -266,17 +298,69 @@ func _state_text(state: String) -> String:
 			return state
 
 # ============================================================
-# 控制台展开/收起 (mirror ui.js 的 setConsole)
+# 控制台独立界面 展开/收起 (控制台为全屏覆盖层, 打开时置顶盖住其它 HUD 层)
 # ============================================================
 func set_console(open: bool) -> void:
 	_console_open = open
 	if _console_panel:
 		_console_panel.visible = open
+		if open:
+			# 置顶: 移到兄弟节点最上层, 防止被 TouchControls/ChatPanel 等 HUD 层覆盖
+			_console_panel.move_to_front()
+			_console_panel.z_index = 100
 	if _console_tab:
-		_console_tab.text = "控制台 ▸" if open else "◂ 控制台"
+		_console_tab.text = "◂ 控制台" if open else "控制台 ▸"
 
 func _on_console_tab_pressed() -> void:
 	set_console(not _console_open)
+
+func _on_console_back_pressed() -> void:
+	set_console(false)
+
+# ============================================================
+# 漂移面板独立页面 展开/收起 (全屏覆盖层, 打开时置顶盖住其它 HUD 层)
+# ============================================================
+func set_authority(open: bool) -> void:
+	_authority_open = open
+	if _authority_panel:
+		_authority_panel.visible = open
+		if open:
+			# 置顶: 移到兄弟节点最上层, 防止被其它 HUD 层覆盖
+			_authority_panel.move_to_front()
+			_authority_panel.z_index = 100
+	if _authority_tab:
+		_authority_tab.text = "◂ 漂移" if open else "漂移 ▸"
+
+func _on_authority_tab_pressed() -> void:
+	set_authority(not _authority_open)
+
+func _on_authority_back_pressed() -> void:
+	set_authority(false)
+
+# ============================================================
+# 设置页面独立页面 展开/收起 (全屏覆盖层, 打开时置顶盖住其它 HUD 层)
+# ============================================================
+func set_settings(open: bool) -> void:
+	_settings_open = open
+	if _settings_panel:
+		_settings_panel.visible = open
+		if open:
+			# 置顶: 移到兄弟节点最上层, 防止被其它 HUD 层覆盖
+			_settings_panel.move_to_front()
+			_settings_panel.z_index = 100
+	if _settings_tab:
+		_settings_tab.text = "◂ 设置" if open else "设置 ▸"
+
+func _on_settings_tab_pressed() -> void:
+	set_settings(not _settings_open)
+
+func _on_settings_back_pressed() -> void:
+	set_settings(false)
+
+## 显示操作帮助内容 (从设置页面的"操作帮助"菜单进入)。
+func show_operation_help() -> void:
+	if _settings_content:
+		_settings_content.text = "[b]操作帮助[/b]\n\nWASD / 方向键 — 移动\n空格 — 跳跃\n鼠标 — 瞄准\n鼠标左键 — 射击\nT — 聊天\nE — 上床/起床\nESC — 解锁鼠标"
 
 # ============================================================
 # 遥测 (mirror ui.js 的 markSeq / updateHpUI 及 state_data 的在线数)
@@ -307,7 +391,7 @@ func update_rtt(ms: int) -> void:
 		_tval_rtt.add_theme_color_override("font_color", C_SIGNAL)
 
 # ============================================================
-# 聊天 (mirror ui.js 的 chat 段)
+# 聊天 (TF2/Overwatch 风格: 日志常驻左侧, 输入仅在使用时出现)
 # ============================================================
 ## 追加一行聊天文本 (bbcode 着色: 自己的 cid 用 signal 绿, 他人用 amber)。
 func add_chat_line(sender_id: String, text: String) -> void:
@@ -340,32 +424,37 @@ func send_chat() -> void:
 		return
 	var msg := {"msg": text.substr(0, Config.CHAT_MAX_LEN)}
 	_net.send("ProtoCSReqMap3DChat", msg, ProtoCmdScript.ProtoCmd.CS_REQ_MAP3D_CHAT)
-	if _chat_input:
-		_chat_input.text = ""
-		_chat_input.grab_focus()
+	close_chat()
 
-## 打开聊天 (mirror ui.js 的 openChat)
+## 打开聊天输入 (T 键): 显示输入栏, 释放鼠标以便点击发送按钮
 func open_chat() -> void:
 	var session: Dictionary = _state.session
 	# 如果聊天已打开或尚未登录, 则忽略
 	if session.get("chatOpen", false) or _my_id().is_empty():
 		return
-	var chat_input := _chat_input
-	if not chat_input:
+	if not _chat_input:
 		return
 	session["chatOpen"] = true
-	# 输入框焦点: mirror ui.js 的 setTimeout(() => dom.chatInput.focus(), 60)
-	chat_input.grab_focus()
+	if _chat_input_bar:
+		_chat_input_bar.visible = true
+	_chat_input.text = ""
+	_chat_input.grab_focus()
+	# 释放鼠标, 让用户能看到输入内容并点击发送按钮
+	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 
-## 关闭聊天 (mirror ui.js 的 closeChat)
+## 关闭聊天输入: 隐藏输入栏, 重新捕获鼠标恢复游戏
 func close_chat() -> void:
 	var session: Dictionary = _state.session
 	if not session.get("chatOpen", false):
 		return  # 聊天未打开, 则忽略
 	if _chat_input:
-		_chat_input.text = ""  # 清空输入
-		_chat_input.release_focus()  # 释放焦点
+		_chat_input.text = ""
+		_chat_input.release_focus()
+	if _chat_input_bar:
+		_chat_input_bar.visible = false
 	session["chatOpen"] = false
+	# 重新捕获鼠标, 恢复游戏视角
+	Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 
 func _my_id() -> String:
 	var state := _state
@@ -464,14 +553,12 @@ func kick_crosshair() -> void:
 # ============================================================
 # Phase 6: 睡眠/床交互提示 (mirror ui.js 的 updateSleepUI / updateBedPrompt)
 # ============================================================
-## 更新睡眠状态 UI (床提示 + 提示条)。
+## 更新睡眠状态 UI (床提示)。
 func update_sleep_ui(sleeping: bool) -> void:
 	if _bed_prompt:
 		_bed_prompt.visible = sleeping
 	if _bed_prompt_label:
 		_bed_prompt_label.text = "睡觉中 · 按 E 起床" if sleeping else "按 E 上床睡觉"
-	if _hint_bar:
-		_hint_bar.visible = not sleeping
 
 ## 更新床提示 (靠近空床时显示)。
 func update_bed_prompt() -> void:
