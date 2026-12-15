@@ -1,56 +1,17 @@
 extends Node
-# ============================================================
-# player_controller.gd — 玩家移动/碰撞/相机/床交互 (镜像 3d-shooter/src/player.js + main.js:339-441)
-#
-# 职责:
-#   · 键盘/触控输入 → 移动方向合成 (computeMove)
-#   · AABB 碰撞解析 (最小穿透轴, 贴墙滑动)
-#   · 重力 + 地面检测
-#   · 服务器权威校正 (瞬移 vs 平滑逼近)
-#   · 相机位置/旋转 (EYE_HEIGHT=2.0, yaw/pitch)
-#   · 其他玩家模型 (createPlayerMesh) + 插值 + 墙体遮挡
-#   · 床交互 (nearestFreeBed / sendSleep / onInteract)
-#   · 输入发送 (80ms 间隔, 方向量化, 贴墙探测)
-#
-# 架构 (D-006): 场景单例 — 由 game_main.gd (orchestrator) 实例化为子节点,
-#   生命周期与 3D 客户端场景树一致 (mirror JS 的 module 单例)。
-#   不注册为 project.godot 的 autoload, 以保持与现有 2D/demo 代码隔离。
-#
-# 与 player.js / main.js 的对应:
-#   · JS 的 scene (THREE.Scene) → Godot 的场景根节点 (由 orchestrator 注入的 _scene)
-#   · JS 的 store.session / store.localPos / store.serverPos → state.gd 的 session/store
-#   · JS 的 camera → scene_builder.gd 的 _camera (通过 get_camera() 访问)
-#   · JS 的 viewModel → scene_builder.gd 的 _view_model (通过 get_view_model() 访问)
-#
-# 与 JS 的关键差异 (GDScript 值语义):
-#   · JS 的 collide(pos) 原地修改 pos 对象; GDScript 的 Vector3 是值类型,
-#     故 _collide(pos) 返回修正后的新位置, 调用方必须使用返回值。
-#   · JS 的 store.players 是 Map; GDScript 用 Dictionary (键为 userId 字符串)。
-#   · JS 的 setInterval 输入发送; GDScript 用 Timer 节点 (80ms 间隔)。
-# ============================================================
+# player_controller.gd — 玩家移动/碰撞/相机/床交互
 
 const Config = preload("res://scripts/map3d/config.gd")
 const ProtoCmdScript = preload("res://scripts/proto_res/proto_cmd.gd")
 
-## 场景根节点 (three.js 的 scene)。由 orchestrator 注入。
 var _scene: Node3D
-## 共享状态节点 (持有 session/store)。由 orchestrator 注入。
 var _state: Node
-## 网络节点 (用于发送消息)。由 orchestrator 注入。
 var _net: Node
-## 场景构建器 (持有 camera/view_model 等节点)。由 orchestrator 注入。
 var _scene_builder: Node
-## UI 管理器 (用于日志输出)。由 orchestrator 注入。
 var _ui: Node
-## 世界构建器 (用于访问 obstacles/beds 数据)。由 orchestrator 注入。
 var _world_builder: Node
-
-## 输入发送定时器 (80ms 间隔, mirror main.js:298-336 的 setInterval)
 var _input_timer: Timer
 
-# ============================================================
-# 初始化 (由 orchestrator 调用 init 注入依赖)
-# ============================================================
 func init(scene: Node3D, state: Node, net: Node, scene_builder: Node, ui: Node, world_builder: Node = null) -> void:
 	_scene = scene
 	_state = state
@@ -60,40 +21,25 @@ func init(scene: Node3D, state: Node, net: Node, scene_builder: Node, ui: Node, 
 	_world_builder = world_builder
 
 func _ready() -> void:
-	# 创建输入发送定时器但不启动 (80ms 间隔, mirror main.js:298-336)
-	# 定时器会在收到进入地图响应后才启动
 	_input_timer = Timer.new()
 	_input_timer.wait_time = Config.INPUT_SEND_INTERVAL / 1000.0
 	_input_timer.timeout.connect(_send_input_to_server)
-	_input_timer.autostart = false  # 不自动启动
+	_input_timer.autostart = false
 	add_child(_input_timer)
 
-
-# ============================================================
-# 输入发送控制 (mirror main.js:298-336 的 setInterval 逻辑)
-# ============================================================
-## 启动输入发送定时器 (仅在进入地图后调用)
 func start_input_timer() -> void:
 	if _input_timer:
 		_input_timer.start()
 
-
-## 停止输入发送定时器
 func stop_input_timer() -> void:
 	if _input_timer:
 		_input_timer.stop()
 
-# ============================================================
-# 读取当前userId (mirror state.js 的 session.selfId)
-# ============================================================
 func _my_id() -> String:
 	if _state == null:
 		return ""
 	return str(_state.session.get("selfId", ""))
 
-# ============================================================
-# 坐标转换 (mirror state.js 的 loc())
-# ============================================================
 func _to_local(v: Vector3) -> Vector3:
 	if _state.session.get("offsetReady", false):
 		var coord_offset = _state.store.get("coordOffset", {"x": 0.0, "z": 0.0})
@@ -106,14 +52,7 @@ func _to_world(local_pos: Vector3) -> Vector3:
 		return local_pos + Vector3(coord_offset.x, 0, coord_offset.z)
 	return local_pos
 
-# ============================================================
-# 移动方向合成 (mirror player.js:75-87 的 computeMove)
-# ============================================================
-## 计算移动方向 (forward/strafe 合成): 键盘 WASD + 触控摇杆, 归一化。
-## 参数:
-##   - forward: 前进方向 (W/↑)
-##   - strafe:   strafing 方向 (D/→)
-## 返回: {dx, dz, mag} — 方向向量及归一化系数。
+## 计算移动方向: 合成键盘/触控的 forward/strafe 并归一化, 返回 {dx, dz, mag}。
 func compute_move(forward: Vector3, strafe: Vector3) -> Dictionary:
 	var key = _state.store.get("key", {})
 	var stick = _state.store.get("stick", {"x": 0.0, "y": 0.0})
@@ -146,10 +85,6 @@ func compute_move(forward: Vector3, strafe: Vector3) -> Dictionary:
 		mag = min(len, 1.0)
 	return {"dx": dx, "dz": dz, "mag": mag}
 
-# ============================================================
-# 跳跃 (mirror player.js:90-93 的 tryJump)
-# ============================================================
-## 尝试跳跃: 仅当在地面时才能跳 (mirror player.js:90-93)
 func try_jump() -> void:
 	if _state.session.get("selfSleeping", false):
 		return
@@ -161,19 +96,15 @@ func try_jump() -> void:
 		_state.session["onGround"] = false
 	_state.store["velY"] = vel_y
 
-# ============================================================
-# 床交互 (mirror player.js:97-109 的 nearestFreeBed / sendSleep / onInteract)
-# ============================================================
-## 寻找最近的空床: XZ 距离, 半径 3.5 (与服务器一致)
 func nearest_free_bed() -> String:
 	var store = _state.store
 	var beds = store.get("beds", {})
 	var my_id := _my_id()
 	var best_id := ""
-	var best_dist := 3.5 * 3.5  # 交互半径 3.5 (mirror player.js:98)
+	var best_dist := 3.5 * 3.5
 	for bed_id in beds.keys():
 		var bd = beds[bed_id]
-		if bd.get("sleeper", null) != null:  # 不可选: 有人
+		if bd.get("sleeper", null) != null:
 			continue
 		var dx = store.localPos.x - bd.get("x", 0)
 		var dz = store.localPos.z - bd.get("z", 0)
@@ -183,34 +114,28 @@ func nearest_free_bed() -> String:
 			best_id = bed_id
 	return best_id
 
-## 发送睡眠请求 (mirror player.js:108-110 的 sendSleep)
 func send_sleep(bed_id: String, sleep: bool) -> void:
 	if _net == null:
 		return
 	var msg := {"bedId": bed_id, "sleep": sleep}
 	_net.send("ProtoCSReqMap3DSleep", msg, ProtoCmdScript.ProtoCmd.CS_REQ_MAP3D_SLEEP)
 
-## 床交互: E 键 上床/下床 (mirror player.js:112-120 的 onInteract)
 func on_interact() -> void:
 	if _my_id() == "":
 		return
 	if _state.session.get("selfSleeping", false):
-		send_sleep(_state.session.get("selfSleepBedId", ""), false)  # 下床
+		send_sleep(_state.session.get("selfSleepBedId", ""), false)
 		return
 	var bed_id = nearest_free_bed()
 	if bed_id != "":
-		send_sleep(bed_id, true)  # 上床
+		send_sleep(bed_id, true)
 
-# ============================================================
-# 更新循环 (mirror main.js:339-441 的主循环)
-# ============================================================
 func _process(delta: float) -> void:
 	if _state == null:
 		return
 	if _state.session.get("selfId", null) == null:
 		return
 	if _state.session.get("selfSleeping", false):
-		# 睡觉中: 位置锁定在床上, 忽略移动/重力/服务器校正
 		var camera: Camera3D = _scene_builder.get_camera()
 		if camera:
 			var local_pos = _state.store.get("localPos", Vector3.ZERO)
@@ -221,8 +146,8 @@ func _process(delta: float) -> void:
 
 	var yaw: float = _state.session.get("yaw", 0.0)
 	var pitch: float = _state.session.get("pitch", 0.0)
-	var _f = Vector3(sin(yaw), 0, cos(yaw))  # forward
-	var _r = Vector3(cos(yaw), 0, -sin(yaw))  # right
+	var _f = Vector3(sin(yaw), 0, cos(yaw))
+	var _r = Vector3(cos(yaw), 0, -sin(yaw))
 	var mv = compute_move(_f, _r)
 	var s = mv.mag * Config.MOVE_SPEED * delta
 
@@ -232,7 +157,6 @@ func _process(delta: float) -> void:
 	local_pos.z += mv.dz * s
 	local_pos = _collide(local_pos)
 
-	# 重力
 	var vel_y = _state.store.get("velY", {"v": 0.0})
 	if typeof(vel_y) != TYPE_DICTIONARY:
 		vel_y = {"v": 0.0}
@@ -251,39 +175,27 @@ func _process(delta: float) -> void:
 	local_pos = _server_authority_move(local_pos, server_pos, delta)
 	_state.store["localPos"] = local_pos
 
-	# 更新相机
 	_update_camera()
-
-	# 更新其他玩家模型
 	_update_player_models_delta(delta)
 
-# ============================================================
-# 服务器权威校正 (mirror main.js:378-392 的坐标校正逻辑)
-# ============================================================
-## 服务器权威校正: 偏差 >5 单位直接瞬移, 否则单帧 2 单位的 smooth approaching
+## 服务器权威校正: 偏差 >5 单位直接瞬移, 否则单帧 2 单位的平滑逼近
 func _server_authority_move(local_pos: Vector3, server_pos: Vector3, delta: float) -> Vector3:
 	var dx = server_pos.x - local_pos.x
 	var dz = server_pos.z - local_pos.z
 	var dist_sq = dx * dx + dz * dz
 
 	if dist_sq > Config.TELEPORT_SNAP_DIST_SQ:
-		# 重生/传送: 相机直接落到服务器权威位置(含高度)并清零速度,
+		# 重生/传送: 直接落到服务器权威位置(含高度)并清零速度,
 		# 避免"像没死一样"平滑滑向出生点
 		return server_pos
 
-	# 平滑逼近 (mirror main.js:389-391): corr = err => Math.max(-2, Math.min(2, err)) * Math.min(1, dt * 4)
 	var t: float = min(1.0, delta * 4.0)
 	local_pos.x += dx * t
 	local_pos.z += dz * t
 	return local_pos
 
-# ============================================================
-# 碰撞解析 (mirror player.js:62-72 的 collide, 最小穿透轴)
-# ============================================================
 ## AABB 碰撞解析: 每次把重叠按 X/Z 中穿透较浅的一轴完全移出,
 ## 保证人物绝不进入墙体/建筑, 也不会从墙角滑穿到墙外; 贴墙时可平滑滑动。
-## 参数:
-##   - pos: 玩家位置 (值类型, 返回修正后的新位置)
 func _collide(pos: Vector3) -> Vector3:
 	var obstacles = _state.store.get("obstacles", [])
 	var player_radius: float = Config.PLAYER_RADIUS
@@ -316,9 +228,6 @@ func _collide(pos: Vector3) -> Vector3:
 
 	return pos
 
-# ============================================================
-# 更新其他玩家模型 (mirror main.js:410-441 的插值 + 墙体遮挡)
-# ============================================================
 func _update_player_models_delta(delta: float) -> void:
 	var players = _state.store.get("players", {})
 	var my_id := _my_id()
@@ -346,7 +255,6 @@ func _update_player_models_delta(delta: float) -> void:
 			group.position = group_pos.lerp(target_pos, min(1.0, delta * 12.0))
 		group.position = _collide(group.position)
 
-		# 朝向插值
 		var dir = target_pos - group.position
 		if dir.length_squared() > 0.001:
 			dir.y = 0.0
@@ -368,13 +276,9 @@ func _update_player_models_delta(delta: float) -> void:
 			var target_dist = (source - eye_pos).length()
 
 			if target_dist > 0.5:
-				# 手动射线-AABB 相交测试 (mirror main.js:436-439 的 occlusionRay.intersectObjects)
 				var wall_hits = _ray_intersects_obstacles(eye_pos, direction, target_dist - 0.2)
 				group.visible = not wall_hits
 
-# ============================================================
-# 更新相机 (mirror main.js:395-398 的相机位置/旋转)
-# ============================================================
 func _update_camera() -> void:
 	if _state == null:
 		return
@@ -391,19 +295,15 @@ func _update_camera() -> void:
 	var pitch: float = _state.session.get("pitch", 0.0)
 	camera.rotation = Vector3(pitch, yaw, 0)
 
-# ============================================================
-# 输入逻辑 (mirror main.js:297-336 的输入发送 + 贴墙探测)
-# ============================================================
 func _send_input_to_server() -> void:
 	if _state == null:
 		return
-	# 检查是否真正进入地图 (entered_map 标志)
 	if not _state.session.get("entered_map", false):
 		return
 	if _state.session.get("selfId", null) == null:
 		return
 	if _state.session.get("selfSleeping", false):
-		return  # 睡觉中不发送移动输入 (服务器已冻结)
+		return
 
 	var yaw: float = _state.session.get("yaw", 0.0)
 	var _f = Vector3(sin(yaw), 0, cos(yaw))
@@ -415,15 +315,13 @@ func _send_input_to_server() -> void:
 	elif _is_shift_pressed() or _is_crouch_pressed():
 		my = -Config.INPUT_SEND_SPEED
 
-	# —— 本地预测方向探测 ——
-	# 权威碰撞(防穿墙)在服务器执行, 客户端用服务器下发的同一份盒数据做本地预测。
+	# 本地预测方向探测: 权威碰撞(防穿墙)在服务器执行, 客户端用服务器下发的同一份盒数据做本地预测。
 	# 从本机当前位置向 X / Z 各轴独立做小步探测, 被 collide 推回 = 该轴有墙 → 该轴方向置零,
 	# 只把可通行方向发给服务器, 使本机预测与服务器权威位置在贴墙时保持一致(漂移最小)。
 	var PROBE := 1.0  # ≥ 服务器单帧最大位移，确保服务器不会冲过探测范围
 	var dir_x = mv.dx * mv.mag
 	var dir_z = mv.dz * mv.mag
 
-	# X 轴探测：朝该方向走 PROBE，被推回说明有墙
 	if abs(dir_x) > 0.001:
 		var test_pos = _state.store.get("localPos", Vector3.ZERO)
 		test_pos.x += sign(dir_x) * PROBE
@@ -432,7 +330,6 @@ func _send_input_to_server() -> void:
 		if abs(test_pos.x - before_x) > 0.001:
 			dir_x = 0.0
 
-	# Z 轴探测
 	if abs(dir_z) > 0.001:
 		var test_pos_z = _state.store.get("localPos", Vector3.ZERO)
 		test_pos_z.z += sign(dir_z) * PROBE
@@ -456,9 +353,6 @@ func _send_input_to_server() -> void:
 	if _net:
 		_net.send("ProtoCSReqMap3DInput", msg, ProtoCmdScript.ProtoCmd.CS_REQ_MAP3D_INPUT)
 
-# ============================================================
-# 工具函数
-# ============================================================
 func _get_vel_y() -> float:
 	var vel_y = _state.store.get("velY", {"v": 0.0})
 	if typeof(vel_y) == TYPE_DICTIONARY:
@@ -475,12 +369,7 @@ func _is_crouch_pressed() -> bool:
 		return crouch.get("on", false)
 	return false
 
-## 射线-AABB 相交测试 (mirror main.js:436-439 的 occlusionRay.intersectObjects)
-## 参数:
-##   - from: 射线起点 (相机位置)
-##   - dir: 射线方向 (归一化)
-##   - max_dist: 最大距离 (射线终点)
-## 返回: 如果射线与任何障碍盒相交, 返回 true
+## 射线-AABB 相交测试: 射线与任何障碍盒相交时返回 true
 func _ray_intersects_obstacles(from: Vector3, dir: Vector3, max_dist: float) -> bool:
 	var obstacles = _state.store.get("obstacles", [])
 	var origin := [from.x, from.y, from.z]
@@ -495,7 +384,6 @@ func _ray_intersects_obstacles(from: Vector3, dir: Vector3, max_dist: float) -> 
 		var box_min := [box_pos.x - box_half.x, box_pos.y - box_half.y, box_pos.z - box_half.z]
 		var box_max := [box_pos.x + box_half.x, box_pos.y + box_half.y, box_pos.z + box_half.z]
 
-		# 射线-AABB 相交测试 (slab method)
 		var t_min := 0.0
 		var t_max := max_dist
 		var intersects := true
@@ -521,19 +409,14 @@ func _ray_intersects_obstacles(from: Vector3, dir: Vector3, max_dist: float) -> 
 					break
 
 		if intersects and t_min <= t_max:
-			return true  # 射线与此 AABB 相交
+			return true
 
 	return false
 
-# ============================================================
-# 其他玩家模型 (mirror player.js:14-45 的 createPlayerMesh)
-# ============================================================
-## 创建其他玩家模型: Capsule 身体 + Sphere 头 + 眼睛 + 手臂 + 腿 + 枪 + Label3D 名称标签
 func create_player_mesh(is_self: bool, pid: String) -> Dictionary:
 	var group := Node3D.new()
 	group.name = "Player_" + pid
 
-	# 身体 (Capsule)
 	var body_mesh := MeshInstance3D.new()
 	var capsule := CapsuleMesh.new()
 	capsule.radius = 0.5
@@ -549,7 +432,6 @@ func create_player_mesh(is_self: bool, pid: String) -> Dictionary:
 	body_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	group.add_child(body_mesh)
 
-	# 头 (Sphere)
 	var head_mesh := MeshInstance3D.new()
 	var sphere := SphereMesh.new()
 	sphere.radius = 0.35
@@ -563,7 +445,6 @@ func create_player_mesh(is_self: bool, pid: String) -> Dictionary:
 	head_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	group.add_child(head_mesh)
 
-	# 眼睛 (两个小 Sphere)
 	var eye_mat := StandardMaterial3D.new()
 	eye_mat.albedo_color = Color(0.067, 0.067, 0.067)
 	var left_eye := MeshInstance3D.new()
@@ -581,7 +462,6 @@ func create_player_mesh(is_self: bool, pid: String) -> Dictionary:
 	right_eye.position = Vector3(0.12, 2.05, 0.3)
 	group.add_child(right_eye)
 
-	# 手臂 (两个 Capsule)
 	var arm_mat := StandardMaterial3D.new()
 	arm_mat.albedo_color = Color(0.086, 0.6, 0.439) if is_self else Color(0.165, 0.478, 0.816)
 	arm_mat.roughness = 0.6
@@ -602,7 +482,6 @@ func create_player_mesh(is_self: bool, pid: String) -> Dictionary:
 	right_arm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	group.add_child(right_arm)
 
-	# 腿 (两个 Capsule)
 	var leg_mat := StandardMaterial3D.new()
 	leg_mat.albedo_color = Color(0.102, 0.145, 0.251)
 	leg_mat.roughness = 0.7
@@ -623,7 +502,6 @@ func create_player_mesh(is_self: bool, pid: String) -> Dictionary:
 	right_leg.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	group.add_child(right_leg)
 
-	# 枪 (Box)
 	var gun_mat := StandardMaterial3D.new()
 	gun_mat.albedo_color = Color(0.133, 0.157, 0.192)
 	gun_mat.metallic = 0.6
@@ -636,7 +514,6 @@ func create_player_mesh(is_self: bool, pid: String) -> Dictionary:
 	gun_mesh.position = Vector3(0.5, 1.2, -0.25)
 	group.add_child(gun_mesh)
 
-	# 名称标签 (Label3D)
 	var label := Label3D.new()
 	label.text = pid
 	label.font_size = 32
@@ -647,7 +524,6 @@ func create_player_mesh(is_self: bool, pid: String) -> Dictionary:
 	label.fixed_size = false
 	group.add_child(label)
 
-	# 自身不显示第一人称模型
 	if is_self:
 		group.visible = false
 

@@ -1,26 +1,6 @@
 extends Node
-# ============================================================
-# net.gd — WebSocket 传输层 (镜像 3d-shooter/src/net.js)
-#
-# 职责 (与 net.js 完全一致):
-#   · 持有 WebSocketPeer 并逐帧轮询 (Godot 的 WebSocket 必须 poll 才会收发数据);
-#   · 用 ProtoAdapter 对收发的字节流做 "cmd + protocol" 拆包 / 封装;
-#   · 向上层暴露回调注册: onMessage(cmd, handler) / onOpen / onClose /
-#     onError / onDecodeFail / onSent, 以及 connect() / send() / close()。
-#
-# 与 net.js 的对应:
-#   · JS 的 WebSocket 存在 state.js 的 `conn.ws` (共享持有对象), net.js 通过
-#     import { conn } 访问; 这里 socket 存在 state.gd 的 `conn` (WebSocketPeer),
-#     net 通过 `_state.conn` 访问 — `_state` 由 orchestrator (game_main.gd) 注入。
-#   · JS 的 isConnected() 直接查 conn.ws.readyState; 这里查 ws.get_ready_state()。
-#   · JS 的 WebSocket 是事件驱动 (onopen/onclose/onmessage 自动触发); Godot 的
-#     WebSocketPeer 必须手动 poll, 故用 _process() 逐帧轮询, 用 _connected 记录
-#     上一次状态以在跳变时触发一次回调。
-#   · JS 的 handler 收 msg 对象 (msg.cmd / msg.protocol); 这里 handler 收
-#     (cmd, payload) 两个参数, 语义等价。
-#
-# 不 import world/player/ui — 上层 (game_main.gd) 通过回调转接 (与 net.js 一致)。
-# ============================================================
+# net.gd — WebSocket 传输层: 持有 WebSocketPeer 并逐帧轮询 (Godot 必须手动 poll 才会收发数据),
+# 用 ProtoAdapter 对收发的字节流做 "cmd + protocol" 拆包 / 封装, 向上层暴露回调注册。
 
 const Config = preload("res://scripts/map3d/config.gd")
 
@@ -33,19 +13,17 @@ var _proto: RefCounted
 ## 上一次轮询到的连接状态 (用于在跳变时触发一次 on_open/on_close 回调)。
 var _connected := false
 
-# ---- 回调注册表 (mirror net.js 的 msgHandlers/openCbs/closeCbs/...) ----
 var _msg_handlers := {}      # cmd -> Callable
 var _open_cbs: Array = []
 var _close_cbs: Array = []
 var _error_cbs: Array = []
-var _fail_cbs: Array = []    # 解包/分发异常 (与原版 onmessage 的 try/catch 一致)
+var _fail_cbs: Array = []    # 解包/分发异常
 var _sent_cbs: Array = []    # 发送成功后回调 (用于刷新 SEQ 遥测)
 
 func _init() -> void:
 	_proto = ProtoAdapterScript.new()
 
-## 返回协议编解码适配器实例 (供上层 game_main.gd 等做消息编解码)。
-## 适配器无状态, net 自持一个实例; 上层通过此方法获取, 避免重复创建。
+## 返回协议编解码适配器实例。
 func get_proto_adapter() -> RefCounted:
 	return _proto
 
@@ -103,7 +81,6 @@ func open(url: String) -> void:
 	_state.conn = ws
 	if Config.DEBUG_LOG:
 		print("[Net] connect_to_url 调用成功, 等待 _poll 检测连接状态")
-	# on_open 在 _poll() 检测到 STATE_OPEN 时触发 (与 JS 的 ws.onopen 异步触发一致)
 
 ## 主动断开连接。之后 WebSocket 进入 CLOSED 状态。
 func close() -> void:
@@ -111,9 +88,8 @@ func close() -> void:
 	if ws != null:
 		ws.close()
 
-## 发送一条协议消息 (与 net.js 的 send(type, obj, cmd) 一致)。
-## type_name 为消息类型名 (如 "ProtoCSReqLogin"), obj 为字段字典, cmd 为协议号。
-## 未连接时直接返回 (与原版 "未连接不发送" 一致)。
+## 发送一条协议消息。type_name 为消息类型名 (如 "ProtoCSReqLogin"), obj 为字段字典, cmd 为协议号。
+## 未连接或连接状态非 OPEN 时直接返回。
 func send(type_name: String, obj: Dictionary, cmd: int) -> void:
 	var ws := _socket()
 	if ws == null:
@@ -136,9 +112,6 @@ func send(type_name: String, obj: Dictionary, cmd: int) -> void:
 	for h in _sent_cbs:
 		h.call()
 
-# ------------------------------------------------------------
-# 逐帧轮询: 检测连接状态 + 收包分发
-# ------------------------------------------------------------
 func _process(_delta: float) -> void:
 	_poll()
 
@@ -184,9 +157,6 @@ func _handle_packet(packet: PackedByteArray) -> void:
 		if Config.DEBUG_LOG:
 			print("[Net] ⚠ cmd=%d 无处理器, 已丢弃" % cmd)
 
-# ------------------------------------------------------------
-# 回调分发 (与 net.js 的 openCbs/closeCbs/errorCbs/failCbs/sentCbs 一致)
-# ------------------------------------------------------------
 func _dispatch_open() -> void:
 	if Config.DEBUG_LOG:
 		print("[Net] 连接已建立 (回调)")

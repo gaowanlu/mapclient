@@ -1,29 +1,12 @@
 extends Node
-# ============================================================
-# state.gd — 共享可变状态 (镜像 3d-shooter/src/state.js)
-#
-# 架构: 场景单例 — 由 game_main.gd (orchestrator) 实例化为子节点, 生命周期
-#   与 3D 客户端场景树一致 (mirror JS 的 module 单例: 页面级共享可变状态)。
-#   不注册为 project.godot 的 autoload, 以保持与现有 2D/demo 代码隔离 (D-005/D-006)。
-#
-# 约定 (全局一致):
-#   · 会变的基本类型/布尔/字符串 一律放进可变持有对象 `session`
-#   · 会变长的容器 (Map / Array / 对象) 一律放进 `store`
-#   · 连接对象单独放 `conn`
-#   · three.js 的 `dom` 对象 (DOM 引用) 在 Godot 中没有对应物 —
-#     UI 是 Control 树, 通过节点路径访问 (见 ui_manager.gd / hud 场景)。
-# 其它模块只访问本单例, 不各自维护副本。
-# ============================================================
+# state.gd — 共享可变状态 (会话/战斗/视角/界面 标量放 session, 可变容器放 store, 连接放 conn)
 
 const Config = preload("res://scripts/map3d/config.gd")
 
-## 连接持有 (mirror state.js 的 `export const conn = { ws: null }`)。
-## three.js 把 WebSocket 放在 conn.ws; Godot 里 conn 直接是 WebSocketPeer 引用
-## (由 Map3DNet 在 connect 时赋值, 未连接时为 null)。
+## 连接持有 (由 Map3DNet 在 connect 时赋值, 未连接时为 null)。
 var conn: WebSocketPeer
 
-## 可变标量 (会话/战斗/视角/界面) — mirror state.js 的 session。
-## 注意: three.js 用 JS 对象, 这里用 Dictionary; 键名与 config.js 对齐。
+## 可变标量 (会话/战斗/视角/界面)。
 var session := {
 	# 身份
 	"selfId": null,
@@ -38,7 +21,7 @@ var session := {
 	# 地图
 	"GROUND_Y": Config.GROUND_Y_DEFAULT,
 	"mapName": "",
-	"entered_map": false,  # 是否已进入地图
+	"entered_map": false,
 	# 床
 	"selfSleeping": false,
 	"selfSleepBedId": null,
@@ -63,8 +46,7 @@ var session := {
 	"rtt": -1,
 }
 
-## 可变容器 — mirror state.js 的 store。
-## three.js 用 Map/Array/Vector3, Godot 里 Map→Dictionary, Vector3→Vector3。
+## 可变容器 (实体/几何/输入/位置/特效)。
 var store := {
 	# 实体 (userId/bulletId/bedId -> 数据)
 	"players": {},
@@ -91,12 +73,8 @@ var store := {
 	"dmgNums": [],
 }
 
-## 坐标校准 — mirror state.js 的 loc()。
-## 服务器以地图中心 (500000,500000) 为绝对坐标基准; 客户端收到后平移到本地原点,
+## 坐标校准 — 服务器以地图中心 (500000,500000) 为绝对坐标基准; 客户端收到后平移到本地原点,
 ## 使人物出生点落在建筑地图中心 (0,0)。仅在检测到绝对坐标时启用, 兼容本地坐标服务器。
-##
-## three.js: loc(v) 接受带 x/y/z 的对象, 返回校准后的新对象。
-## Godot: 接受带 x/y/z 键的 Dictionary, 返回校准后的 Dictionary。
 func loc(v: Dictionary) -> Dictionary:
 	if session.offsetReady:
 		var coord_offset = store.get("coordOffset", {"x": 0.0, "z": 0.0})

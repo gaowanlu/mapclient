@@ -1,13 +1,5 @@
 extends Node
-# ============================================================
-# game_main.gd — orchestrator (镜像 3d-shooter/src/main.js)
-#
-# 职责: 装配 state/net/ui_manager 节点, 连接控制台按钮, 注册消息处理,
-#   启动 RTT/输入发送定时器。
-#
-# 依赖注入 (D-006): orchestrator 在 _ready() 创建 state/net 子节点,
-#   通过 init() 注入引用。ui_manager 由 HUD 场景提供, 通过 get_node() 访问。
-# ============================================================
+# game_main.gd — orchestrator
 
 const Config = preload("res://scripts/map3d/config.gd")
 const ProtoCmdScript = preload("res://scripts/proto_res/proto_cmd.gd")
@@ -19,7 +11,6 @@ const WorldBuilderScript = preload("res://scripts/map3d/world_builder.gd")
 const WeaponsScript = preload("res://scripts/map3d/weapons.gd")
 const InputManagerScript = preload("res://scripts/map3d/input_manager.gd")
 
-# ---- 子节点引用 ----
 var _state: Node
 var _net: Node
 var _ui: Node
@@ -29,27 +20,20 @@ var _world_builder: Node
 var _weapons: Node
 var _input_manager: Node
 
-# ---- 控制台按钮 (缓存) ----
 var _btn_connect: Button
 var _btn_login: Button
 var _btn_enter: Button
 var _btn_create_user: Button
 
-# ---- 控制台输入框 (缓存) ----
 var _edit_url: LineEdit
 var _edit_user_id: LineEdit
 var _edit_password: LineEdit
 var _edit_version: LineEdit
 var _edit_map_id: LineEdit
 
-# ---- RTT 探测定时器 ----
 var _rtt_timer: Timer
 
-# ============================================================
-# 初始化
-# ============================================================
 func _ready() -> void:
-	# 创建 state/net 子节点
 	_state = StateScript.new()
 	_state.name = "State"
 	add_child(_state)
@@ -59,67 +43,49 @@ func _ready() -> void:
 	add_child(_net)
 	_net.init(_state)
 
-	# 缓存 SceneBuilder 引用 (用于访问 camera/view_model 等节点)
 	_scene_builder = get_node_or_null("SceneBuilder")
 	if _scene_builder and _scene_builder.has_method("init"):
 		_scene_builder.init(_state)
 
-	# 获取 UI 管理器引用 (hud.tscn 的根 Control, 挂载 ui_manager.gd)
 	# 注意: 必须先获取 _ui 引用, 再传给 world_builder/player_controller/weapons 的 init()
 	_ui = get_node_or_null("HUD/Hud")
 	if _ui:
 		_ui.init(_net, _state)
 
-	# 创建 world_builder 子节点 (用于构建地图/床)
 	_world_builder = WorldBuilderScript.new()
 	_world_builder.name = "WorldBuilder"
 	add_child(_world_builder)
 	_world_builder.init(self, _state, _scene_builder, _ui)
 
-	# 创建 player_controller 子节点 (用于玩家移动/碰撞/相机/床交互)
 	_player_controller = PlayerControllerScript.new()
 	_player_controller.name = "PlayerController"
 	add_child(_player_controller)
 	_player_controller.init(self, _state, _net, _scene_builder, _ui, _world_builder)
 
-	# 创建 weapons 子节点 (用于射击/曳光/墙体火花/命中特效/伤害数字/子弹实体)
 	_weapons = WeaponsScript.new()
 	_weapons.name = "Weapons"
 	add_child(_weapons)
 	_weapons.init(self, _state, _net, _scene_builder, _ui)
 
-	# 创建 input_manager 子节点 (用于键盘/鼠标/触控输入)
 	_input_manager = InputManagerScript.new()
 	_input_manager.name = "InputManager"
 	add_child(_input_manager)
 	_input_manager.init(_state, _net, _weapons, _player_controller, _ui)
 
-	# 缓存控制台节点
 	_cache_console_nodes()
-
-	# 连接控制台按钮
 	_wire_console_buttons()
-
-	# 注册消息处理
 	_register_message_handlers()
-
-	# 注册连接状态回调 (mirror main.js:37-41)
 	_wire_net_callbacks()
 
-	# 启动 RTT 探测定时器
 	_rtt_timer = Timer.new()
 	_rtt_timer.wait_time = Config.RTT_INTERVAL / 1000.0
 	_rtt_timer.timeout.connect(_on_rtt_timer_timeout)
 	add_child(_rtt_timer)
 	_rtt_timer.start()
 
-	# 初始日志
 	if _ui:
 		_ui.log("✓ AVANT FPS 已初始化 (地面 Y=" + str(_state.session.get("GROUND_Y")) + ")")
 
-# ============================================================
-# 控制台节点缓存
-# ============================================================
 func _cache_console_nodes() -> void:
 	if not _ui:
 		if Config.DEBUG_LOG:
@@ -138,7 +104,6 @@ func _cache_console_nodes() -> void:
 			print("[Console] ✗ Scroll/VBox 节点不存在")
 		return
 
-	# 按钮
 	var actions := vbox.get_node_or_null("Actions")
 	if actions:
 		_btn_connect = actions.get_node_or_null("BtnConnect")
@@ -151,7 +116,6 @@ func _cache_console_nodes() -> void:
 		if Config.DEBUG_LOG:
 			print("[Console] ✗ Actions 节点不存在")
 
-	# 输入框
 	var field_url := vbox.get_node_or_null("FieldUrl")
 	if field_url:
 		_edit_url = field_url.get_node_or_null("FeditUrl")
@@ -172,9 +136,6 @@ func _cache_console_nodes() -> void:
 	if field_map_id:
 		_edit_map_id = field_map_id.get_node_or_null("FeditMapId")
 
-# ============================================================
-# 控制台按钮 wiring
-# ============================================================
 func _wire_console_buttons() -> void:
 	if _btn_connect:
 		_btn_connect.pressed.connect(_on_btn_connect_pressed)
@@ -196,9 +157,6 @@ func _wire_console_buttons() -> void:
 		if Config.DEBUG_LOG:
 			print("[Console] ✓ 已连接按钮: 注册账号")
 
-# ============================================================
-# 消息处理注册
-# ============================================================
 func _register_message_handlers() -> void:
 	_net.on_message(ProtoCmdScript.ProtoCmd.CS_RES_LOGIN, _on_message_login)
 	_net.on_message(ProtoCmdScript.ProtoCmd.CS_RES_CREATE_USER, _on_message_create_user)
@@ -209,16 +167,12 @@ func _register_message_handlers() -> void:
 	_net.on_message(ProtoCmdScript.ProtoCmd.CS_MAP3D_ENTER_RES, _on_message_enter_res)
 	_net.on_message(ProtoCmdScript.ProtoCmd.CS_MAP3D_NOTIFY_MAP_DATA, _on_message_map_data)
 	_net.on_message(ProtoCmdScript.ProtoCmd.CS_MAP3D_NOTIFY_SLEEP, _on_message_sleep)
-	# ---- Phase 5: 武器与战斗 ----
 	_net.on_message(ProtoCmdScript.ProtoCmd.CS_RES_MAP3D_SHOOT, _on_message_shoot)
 	_net.on_message(ProtoCmdScript.ProtoCmd.CS_MAP3D_NOTIFY_BULLET, _on_message_bullet)
 	_net.on_message(ProtoCmdScript.ProtoCmd.CS_MAP3D_NOTIFY_BULLET_WALL_HIT, _on_message_bullet_wall_hit)
 	_net.on_message(ProtoCmdScript.ProtoCmd.CS_MAP3D_NOTIFY_HIT_PLAYER, _on_message_hit_player)
 	_net.on_message(ProtoCmdScript.ProtoCmd.CS_MAP3D_NOTIFY_PLAYER_HURT, _on_message_player_hurt)
 
-# ============================================================
-# 连接状态回调 (mirror main.js:37-41)
-# ============================================================
 func _wire_net_callbacks() -> void:
 	_net.on_open(_on_net_open)
 	_net.on_close(_on_net_close)
@@ -249,9 +203,6 @@ func _on_net_sent() -> void:
 	if _ui:
 		_ui.mark_seq()
 
-# ============================================================
-# 控制台按钮回调
-# ============================================================
 func _on_btn_connect_pressed() -> void:
 	if _net.is_socket_connected():
 		return
@@ -298,12 +249,10 @@ func _on_btn_enter_pressed() -> void:
 	if Config.DEBUG_LOG:
 		print("[EnterMap] ▶ 点击了'进入3D地图'按钮")
 	
-	# 检查 _net 是否注入
 	if _net == null:
 		push_error("[EnterMap] ✗ _net 为 null, 无法发送消息")
 		return
 	
-	# 检查登录状态
 	var self_id = _state.session.get("selfId")
 	if Config.DEBUG_LOG:
 		print("[EnterMap] 检查登录状态, selfId=" + str(self_id))
@@ -315,8 +264,7 @@ func _on_btn_enter_pressed() -> void:
 	if Config.DEBUG_LOG:
 		print("[EnterMap] ✓ 已登录, selfId=" + str(self_id))
 	
-	# 获取地图 ID
-	var map_id := 4  # 默认值
+	var map_id := 4
 	if _edit_map_id:
 		var map_id_str := _edit_map_id.text.strip_edges()
 		if Config.DEBUG_LOG:
@@ -336,7 +284,6 @@ func _on_btn_enter_pressed() -> void:
 		if Config.DEBUG_LOG:
 			print("[EnterMap] ✗ _edit_map_id 为 null")
 	
-	# 发送进入地图请求
 	if Config.DEBUG_LOG:
 		print("[EnterMap] → 发送进入地图请求: mapId=" + str(map_id))
 	var msg := {
@@ -362,9 +309,6 @@ func _on_btn_create_user_pressed() -> void:
 	}
 	_net.send("ProtoCSReqCreateUser", msg, ProtoCmdScript.ProtoCmd.CS_REQ_CREATE_USER)
 
-# ============================================================
-# 消息处理
-# ============================================================
 func _on_message_login(_cmd: int, payload: PackedByteArray) -> void:
 	if Config.DEBUG_LOG:
 		print("[Login] 收到登录响应, payload 长度: " + str(payload.size()))
@@ -447,8 +391,7 @@ func _on_message_pong(_cmd: int, payload: PackedByteArray) -> void:
 	if data.is_empty():
 		return
 
-	# mirror main.js:259: rtt = Date.now() - Number(o.clientTime)
-	# (客户端时钟的往返 elapsed, 不是 serverTime - clientTime)
+	# rtt 为客户端时钟的往返 elapsed, 不是 serverTime - clientTime
 	var client_time := int(data.get("clientTime"))
 	var rtt := Time.get_ticks_msec() - client_time
 	if rtt < 0:
@@ -457,14 +400,10 @@ func _on_message_pong(_cmd: int, payload: PackedByteArray) -> void:
 	if rtt < 60000:
 		_ui.update_rtt(rtt)
 
-# ============================================================
-# RTT 探测定时器
-# ============================================================
 func _on_rtt_timer_timeout() -> void:
 	if not _net.is_socket_connected():
 		return
 
-	# 检查是否真正进入地图 (entered_map 标志)
 	if not _state.session.get("entered_map", false):
 		return
 
@@ -478,9 +417,6 @@ func _on_rtt_timer_timeout() -> void:
 	}
 	_net.send("ProtoCSReqMap3DPing", msg, ProtoCmdScript.ProtoCmd.CS_REQ_MAP3D_PING)
 
-# ============================================================
-# 初始化/状态/地图/睡眠 消息处理 (mirror main.js:55-254)
-# ============================================================
 func _on_message_init_data(_cmd: int, payload: PackedByteArray) -> void:
 	var data := _decode_message(payload, "ProtoCSMap3DNotifyInitData")
 	if data.is_empty():
@@ -501,7 +437,6 @@ func _on_message_init_data(_cmd: int, payload: PackedByteArray) -> void:
 		if _ui:
 			_ui.log("✓ 坐标预校准(出生点锚点): (" + str(world_x) + "," + str(world_z) + ")→(0,0), 等待地图中心精确校准")
 
-	# 本地坐标 (已偏移)
 	var local_pos = _state.store.get("localPos", Vector3.ZERO)
 	local_pos.x = world_x - _state.store.get("coordOffset", {"x": 0.0}).x
 	local_pos.y = float(data.get("y", 0)) / Config.MAP_DATA_SCALE
@@ -516,7 +451,6 @@ func _on_message_init_data(_cmd: int, payload: PackedByteArray) -> void:
 	_state.session["entered_map"] = true
 	_state.session["current_id"] = str(data.get("userId", ""))
 
-	# 创建自己玩家的模型 (mirror main.js:68-77)
 	var players = _state.store.get("players", {})
 	var my_id = _my_id()
 	if not players.has(my_id):
@@ -533,7 +467,6 @@ func _on_message_init_data(_cmd: int, payload: PackedByteArray) -> void:
 		if pm.get("target_pos") != null:
 			pm["target_pos"] = local_pos
 
-	# 构建地图 (mirror main.js:169)
 	if _world_builder:
 		_world_builder.build_map_from_server(data)
 
@@ -546,12 +479,10 @@ func _on_message_state_data(_cmd: int, payload: PackedByteArray) -> void:
 	var local_player_id = _my_id()
 	var server_pos = _state.store.get("serverPos", Vector3.ZERO)
 
-	# 更新在线玩家计数 (mirror main.js: dom.online + dom.telemOnline)
 	if _ui:
 		_ui.update_online(players_data.size())
 
 	for p in players_data:
-		# p 可能是 ProtoMap3DPlayerPayload 对象或字典
 		var player_id = ""
 		var world_x = 0.0
 		var world_y = 0.0
@@ -560,7 +491,6 @@ func _on_message_state_data(_cmd: int, payload: PackedByteArray) -> void:
 		var max_hp = 200
 		
 		if p is Dictionary:
-			# 字典格式
 			player_id = str(p.get("userId", ""))
 			world_x = float(p.get("x", 0))
 			world_y = float(p.get("y", 0))
@@ -568,7 +498,6 @@ func _on_message_state_data(_cmd: int, payload: PackedByteArray) -> void:
 			hp = int(p.get("hp", 200))
 			max_hp = int(p.get("maxHp", 200))
 		else:
-			# protobuf 对象格式
 			var player_data = p.get("data") if p.has_method("get") else {}
 			if player_data.has("userId"):
 				player_id = str(player_data["userId"].field.value)
@@ -585,7 +514,6 @@ func _on_message_state_data(_cmd: int, payload: PackedByteArray) -> void:
 		
 		var pid = player_id
 
-		# 坐标转换 (mirror state.js 的 loc())
 		var local_x = world_x
 		var local_y = world_y
 		var local_z = world_z
@@ -597,11 +525,9 @@ func _on_message_state_data(_cmd: int, payload: PackedByteArray) -> void:
 		var is_local = (pid == local_player_id)
 
 		if is_local:
-			# 本地玩家: 更新 serverPos (用于服务器权威校正)
 			server_pos = Vector3(local_x, local_y, local_z)
 			_state.store["serverPos"] = server_pos
 
-			# 更新 HP (mirror main.js: session.myHp = p.hp; updateHpUI())
 			var old_hp = int(_state.session.get("myHp", 0))
 			var new_hp = hp
 			var new_max_hp = max_hp
@@ -611,16 +537,13 @@ func _on_message_state_data(_cmd: int, payload: PackedByteArray) -> void:
 			if _ui:
 				_ui.update_hp_ui()
 
-			# 检测 HP 变化 (用于击杀/死亡计数, mirror main.js: killfeed("你已阵亡"))
 			if old_hp > 0 and new_hp == 0:
 				_state.session["deaths"] = int(_state.session.get("deaths", 0)) + 1
 				if _ui:
 					_ui.killfeed("你已阵亡")
 		else:
-			# 其他玩家: 更新 targetPos (用于插值)
 			var players = _state.store.get("players", {})
 			if not players.has(pid):
-				# 创建玩家模型
 				if _player_controller:
 					var pm = _player_controller.create_player_mesh(false, pid)
 					players[pid] = pm
@@ -630,22 +553,18 @@ func _on_message_state_data(_cmd: int, payload: PackedByteArray) -> void:
 				var pm = players[pid]
 				pm["target_pos"] = Vector3(local_x, local_y, local_z)
 
-				# 更新 HP
 				var old_hp = int(pm.get("hp", 0))
 				var new_hp = hp
 				pm["hp"] = new_hp
 				pm["max_hp"] = max_hp
 
-				# 检测击杀: 其他玩家 HP 从 >0 降到 0 (被击杀, mirror main.js: killfeed)
 				if old_hp > 0 and new_hp == 0:
 					_state.session["kills"] = int(_state.session.get("kills", 0)) + 1
 					if _ui:
 						_ui.killfeed("你击杀了 " + pid)
 
-	# 移除不再在线的玩家
 	var current_ids := []
 	for p in players_data:
-		# 提取 player_id
 		var pid = ""
 		if p is Dictionary:
 			pid = str(p.get("userId", ""))
@@ -672,16 +591,14 @@ func _on_message_state_data(_cmd: int, payload: PackedByteArray) -> void:
 func _my_id() -> String:
 	return str(_state.session.get("selfId", ""))
 
-## 进入地图结果 (mirror main.js:132-142)
+## 进入地图结果
 func _on_message_enter_res(_cmd: int, payload: PackedByteArray) -> void:
 	var data := _decode_message(payload, "ProtoCSMap3DEnterRes")
 	if data.is_empty():
 		return
 	var ret := int(data.get("ret", 0))
 	if ret == 0:
-		# 标记已进入地图
 		_state.session["entered_map"] = true
-		# 启动输入定时器
 		if _player_controller:
 			_player_controller.start_input_timer()
 		if _ui:
@@ -716,7 +633,6 @@ func _on_message_map_data(_cmd: int, payload: PackedByteArray) -> void:
 		_state.session["offsetReady"] = true
 
 		if dx != 0 or dz != 0:
-			# 平移所有已放置的位置
 			var local_pos = _state.store.get("localPos", Vector3.ZERO)
 			local_pos.x -= dx
 			local_pos.z -= dz
@@ -744,7 +660,6 @@ func _on_message_map_data(_cmd: int, payload: PackedByteArray) -> void:
 			if _ui:
 				_ui.log("✓ 坐标校准(地图中心): (" + str(center_x) + "," + str(center_z) + ")→(0,0), 平移已放置位置 (" + str(-dx) + "," + str(-dz) + ")")
 
-	# 构建地图 (mirror main.js:169)
 	if _world_builder:
 		_world_builder.build_map_from_server(data)
 
@@ -757,7 +672,6 @@ func _on_message_sleep(_cmd: int, payload: PackedByteArray) -> void:
 	var user_id = str(data.get("userId", ""))
 	var sleeping = bool(data.get("sleeping", false))
 
-	# 床占用状态
 	if _world_builder:
 		_world_builder.set_bed_sleeper(bed_id, user_id if sleeping else null)
 
@@ -767,7 +681,6 @@ func _on_message_sleep(_cmd: int, payload: PackedByteArray) -> void:
 		_state.session["selfSleepBedId"] = bed_id if will_sleep else null
 
 		if will_sleep:
-			# 睡觉中: 位置锁定在床上 (mirror main.js: store.localPos.set / serverPos.set / velY.v=0 / onGround=true)
 			var world_x: float = float(data.get("x", 0))
 			var world_y: float = float(data.get("y", 0))
 			var world_z: float = float(data.get("z", 0))
@@ -786,7 +699,6 @@ func _on_message_sleep(_cmd: int, payload: PackedByteArray) -> void:
 			vel_y.v = 0.0
 			_state.store["velY"] = vel_y
 			_state.session["onGround"] = true
-			# 隐藏枪 (mirror main.js: viewModel.visible = false)
 			if _scene_builder:
 				var view_model = _scene_builder.get_view_model()
 				if view_model:
@@ -794,7 +706,6 @@ func _on_message_sleep(_cmd: int, payload: PackedByteArray) -> void:
 			if _ui:
 				_ui.update_sleep_ui(true)
 		else:
-			# 显示枪 (mirror main.js: viewModel.visible = true)
 			if _scene_builder:
 				var view_model = _scene_builder.get_view_model()
 				if view_model:
@@ -802,17 +713,14 @@ func _on_message_sleep(_cmd: int, payload: PackedByteArray) -> void:
 			if _ui:
 				_ui.update_sleep_ui(false)
 
-# ============================================================
-# Phase 5: 武器与战斗 消息处理 (mirror main.js:172-226)
-# ============================================================
-## 坐标转换 (mirror state.js 的 loc()): 服务器绝对坐标 → 本地坐标
+## 坐标转换: 服务器绝对坐标 → 本地坐标
 func _loc(x: float, y: float, z: float) -> Vector3:
 	if _state.session.get("offsetReady", false):
 		var coord_offset = _state.store.get("coordOffset", {"x": 0.0, "z": 0.0})
 		return Vector3(x - coord_offset.x, y, z - coord_offset.z)
 	return Vector3(x, y, z)
 
-## 射击结果 (mirror main.js:218-226)
+## 射击结果
 ## 注意: damage字段是子弹伤害(100), 不是击杀指示
 ## 击杀需通过状态同步追踪目标HP变化来判断
 func _on_message_shoot(_cmd: int, payload: PackedByteArray) -> void:
@@ -821,23 +729,20 @@ func _on_message_shoot(_cmd: int, payload: PackedByteArray) -> void:
 		return
 	var ret := int(data.get("ret", 0))
 	if ret != 0:
-		# 射击被拒绝 (开火冷却/子弹上限/睡觉中/无效距离)
 		if _ui:
 			_ui.log("✗ 射击被拒绝: ret=%d" % ret)
 
-## 子弹实体 (其他玩家视野中的子弹球) (mirror main.js:172-180)
+## 子弹实体 (其他玩家视野中的子弹球)
 ## 自己的子弹: 服务器从眼睛前1m(身体半径)处生成, 第一人称下正好在准星/射线起点,
 ## 渲染子弹球会在屏幕中心留一个残留黄球; 自己的射击已有曳光线+命中特效, 不再画球
 func _on_message_bullet(_cmd: int, payload: PackedByteArray) -> void:
 	var data := _decode_message(payload, "ProtoCSMap3DNotifyBullet")
 	if data.is_empty():
 		return
-	# 检测是否为自己的子弹 (不渲染)
 	var shooter_id := str(data.get("shooterId", ""))
 	var my_id := _my_id()
 	if shooter_id == my_id:
 		return
-	# 坐标转换 (服务器绝对坐标 → 本地坐标)
 	var local_pos := _loc(
 		float(data.get("x", 0)),
 		float(data.get("y", 0)),
@@ -858,33 +763,30 @@ func _on_message_bullet(_cmd: int, payload: PackedByteArray) -> void:
 	if _weapons:
 		_weapons.handle_bullet(bullet)
 
-## 墙体火花 (mirror main.js:182-189)
+## 墙体火花
 ## 权威碰撞点在服务器计算; 本机射击已有本地即时特效,
 ## 服务器碰撞点用于其他玩家视角的墙体火花
 func _on_message_bullet_wall_hit(_cmd: int, payload: PackedByteArray) -> void:
 	var data := _decode_message(payload, "ProtoCSMap3DNotifyBulletWallHit")
 	if data.is_empty():
 		return
-	# 坐标转换
 	var raw_x := float(data.get("x", 0))
 	var raw_y := float(data.get("y", 0))
 	var raw_z := float(data.get("z", 0))
 	var local_pos := _loc(raw_x, raw_y, raw_z)
 	var shooter_id := str(data.get("shooterId", ""))
 	var my_id := _my_id()
-	# only for other players' bullets (own tracers already shown locally)
 	if shooter_id != my_id and _weapons:
 		_weapons.create_wall_impact(local_pos.x, local_pos.y, local_pos.z)
 	var bullet_id := str(data.get("bulletId", ""))
 	if _weapons:
 		_weapons.cleanup_bullet(bullet_id)
 
-## 命中玩家 (mirror main.js:191-197)
+## 命中玩家
 func _on_message_hit_player(_cmd: int, payload: PackedByteArray) -> void:
 	var data := _decode_message(payload, "ProtoCSMap3DNotifyHitPlayer")
 	if data.is_empty():
 		return
-	# 坐标转换
 	var target_x := float(data.get("targetX", 0))
 	var target_y := float(data.get("targetY", 0))
 	var target_z := float(data.get("targetZ", 0))
@@ -895,14 +797,13 @@ func _on_message_hit_player(_cmd: int, payload: PackedByteArray) -> void:
 		_ui.killfeed("你被击中 → -%dHP" % damage)
 	if _weapons:
 		_weapons.create_hit_effect(local_pos.x, local_pos.y, local_pos.z)
-		_weapons.cleanup_bullet(bullet_id) # 服务器已判灭, 立即移除子弹球, 避免残留
+		_weapons.cleanup_bullet(bullet_id)
 
-## 玩家受伤 (mirror main.js:199-216)
+## 玩家受伤
 func _on_message_player_hurt(_cmd: int, payload: PackedByteArray) -> void:
 	var data := _decode_message(payload, "ProtoCSMap3DNotifyPlayerHurt")
 	if data.is_empty():
 		return
-	# 坐标转换
 	var hurt_x := float(data.get("x", 0))
 	var hurt_y := float(data.get("y", 0))
 	var hurt_z := float(data.get("z", 0))
@@ -913,7 +814,7 @@ func _on_message_player_hurt(_cmd: int, payload: PackedByteArray) -> void:
 	var hp := int(data.get("hp", 0))
 	var max_hp := int(data.get("maxHp", 0))
 
-	# mirror main.js: 只更新自己的 HP; 其他玩家的 HP 由 STATE_DATA 周期同步
+	# 只更新自己的 HP; 其他玩家的 HP 由 STATE_DATA 周期同步
 	if target_id == my_id:
 		_state.session["myHp"] = hp
 		_state.session["myMaxHp"] = max_hp
@@ -925,20 +826,15 @@ func _on_message_player_hurt(_cmd: int, payload: PackedByteArray) -> void:
 			if _ui:
 				_ui.killfeed("你已阵亡")
 
-	# 伤害数字 (mirror main.js: 对任何目标显示, 包括自己)
 	var players: Dictionary = _state.store.get("players", {})
 	if players.has(target_id):
 		if _weapons:
 			_weapons.show_damage_number(local_pos.x, local_pos.y + 3.0, local_pos.z, damage)
 
-# ============================================================
-# 工具函数
-# ============================================================
 func _decode_message(payload: PackedByteArray, type_name: String) -> Dictionary:
 	if Config.DEBUG_LOG:
 		print("[Decode] 开始解码消息, 类型: " + type_name + ", payload 长度: " + str(payload.size()))
 	
-	# 需要 ProtoAdapter 实例
 	var adapter := _get_proto_adapter()
 	if adapter == null:
 		if Config.DEBUG_LOG:
@@ -953,9 +849,6 @@ func _decode_message(payload: PackedByteArray, type_name: String) -> Dictionary:
 			print("[Decode] ✗ decode_message 返回 null")
 		return {}
 
-	# 消息类的字段存放在 data 字典 (tag -> PBServiceField), 每个 PBServiceField
-	# 持有 .field (PBField, 含 .name / .value)。脚本属性只有 data 与私有 __xxx,
-	# 因此不能用 get_property_list() 取字段, 必须遍历 data 提取 name/value。
 	var result := {}
 	var data: Dictionary = message.get("data")
 	for tag in data:
@@ -969,7 +862,6 @@ func _decode_message(payload: PackedByteArray, type_name: String) -> Dictionary:
 func _get_proto_adapter() -> RefCounted:
 	if Config.DEBUG_LOG:
 		print("[Adapter] 获取 ProtoAdapter 实例...")
-	# 从 net 节点获取 ProtoAdapter 实例
 	if _net and _net.has_method("get_proto_adapter"):
 		var adapter = _net.get_proto_adapter()
 		if Config.DEBUG_LOG:
@@ -979,18 +871,12 @@ func _get_proto_adapter() -> RefCounted:
 		print("[Adapter] ✗ _net 或 get_proto_adapter 方法不存在")
 	return null
 
-# ============================================================
-# Phase 6: 主循环 (mirror main.js 的 animate 循环)
-# ============================================================
 func _process(delta: float) -> void:
-	# 更新床提示 (mirror main.js: updateBedPrompt())
 	if _ui and _ui.has_method("update_bed_prompt"):
 		_ui.update_bed_prompt()
 	
-	# 更新坐标面板 (mirror main.js: updateCoordPanel(dt))
 	if _ui and _ui.has_method("update_coord_panel"):
 		_ui.update_coord_panel(delta)
 	
-	# 更新小地图 (mirror main.js: drawMinimap())
 	if _ui and _ui.has_method("draw_minimap"):
 		_ui.draw_minimap()

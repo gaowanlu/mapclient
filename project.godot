@@ -44,7 +44,6 @@ folder_colors={
 [rendering]
 
 renderer/rendering_method.mobile="gl_compatibility"
-textures/canvas_textures/default_texture_filter_mipmaps=1
-textures/vram_compression/import_etc2_astc=true
 textures/vram_compression/import_s3tc_bptc=true
-
+textures/vram_compression/import_etc2_astc=true
+textures/canvas_textures/default_texture_filter_mipmaps=1
