@@ -4,11 +4,11 @@ Guidance for AI agents working in this repo.
 
 ## What this is
 
-A **Godot 4.x (GDScript)** project — a 2D client / test harness for "MapSvr". There is no web, Python, or Node toolchain here; everything is Godot + GDScript.
+A **Godot 4.x (GDScript)** project — a 3D client for "MapSvr". There is no web, Python, or Node toolchain here; everything is Godot + GDScript.
 
-- Engine: **Godot 4.7.2**, GL Compatibility renderer, 640×360 viewport integer-scaled to 1280×720.
+- Engine: **Godot 4.7.2**, forward_plus renderer (GL Compatibility on mobile), 640×360 viewport integer-scaled to 1280×720.
 - The Godot binary lives at `/Applications/Godot.app/Contents/MacOS/Godot` and is **not** on `PATH`.
-- Main scene: `control.tscn` (set in `project.godot`). The real demo content is under `scenes/test/`.
+- Main scene: `scenes/map3d/main.tscn` (set in `project.godot`).
 
 ## Interacting with Godot (prefer MCP)
 
@@ -23,7 +23,7 @@ GODOT=/Applications/Godot.app/Contents/MacOS/Godot
 
 "$GODOT" --path . --editor                            # open the editor
 "$GODOT" --path .                                      # run the main scene
-"$GODOT" --path . scenes/test/test_scene_default.tscn    # run one scene
+"$GODOT" --path . scenes/map3d/main.tscn               # run one scene
 "$GODOT" --headless --path . --quit-after 2              # quick headless smoke test
 ```
 
@@ -31,14 +31,15 @@ The only automated tests are the godobuf unit tests under `addons/godobuf/test/`
 
 ## Layout & boundaries
 
-- `scripts/` — GDScript source
-  - `proto_res/` — **generated** protobuf GDScript. Do **not** hand-edit; regenerate via the godobuf addon (UI dock, or the CLI `addons/godobuf/godobuf_cmdln.gd`).
-  - `globals/data_types.gd` — global `DataTypes` class
-  - `networking/` — http/tcp/udp/ws demo clients (ws connects to `wss://www.mfavant.xyz:20026`)
-  - `state_machine/` — `NodeStateMachine` / `NodeState` base classes
-- `scenes/` — `.tscn` scenes: `test/`, `characters/`, `components/`, `houses/`, `objects/`
-- `tilesets/` — TileSet resources (`.tres`)
-- `assets/` — textures / sprites
+- `scenes/map3d/` — 3D game scenes: `main.tscn` plus `hud/` sub-scenes (chat, console, minimap, settings, etc.)
+- `scripts/map3d/` — 3D game logic, self-contained module:
+  - `config.gd` / `state.gd` / `net.gd` — constants, shared state, WebSocket transport
+  - `scene_builder.gd` / `world_builder.gd` / `player_controller.gd` — world & player
+  - `ui_manager.gd` / `weapons.gd` / `input_manager.gd` — HUD, weapons, input
+  - `proto_adapter.gd` — protobuf codec adapter over `scripts/proto_res/`
+- `scripts/globals/` — global class `ProtoLog` (protocol send/recv debug logging, used by `scripts/map3d/net.gd`)
+- `scripts/proto_res/` — **generated** protobuf GDScript. Do **not** hand-edit; regenerate via the godobuf addon (UI dock, or the CLI `addons/godobuf/godobuf_cmdln.gd`).
+- `scenes/` — scene resources (currently only `map3d/`)
 - `addons/` — two **vendored** plugins; treat as read-only:
   - `godobuf/` — protobuf → GDScript generator
   - `godot_ai/` — MCP server for AI assistants. Auto-registers the autoload `_mcp_game_helper` and starts a WebSocket MCP server. Requires Python 3.11–3.15 and `uv`.
@@ -47,6 +48,4 @@ The only automated tests are the godobuf unit tests under `addons/godobuf/test/`
 
 - `.gitattributes` forces `* text=auto eol=lf` and `* case-sensitive`. Keep LF line endings and match filename case exactly — macOS's default filesystem is case-insensitive, so a rename that only changes case will not be tracked by Git.
 - `.gitignore` ignores `.godot/`, `/android/`, `.vscode/`. `addons/.gitignore` ignores `protobuf/`.
-- Global classes (via `class_name`): `DataTypes`, `GameInputEvents`, `NodeStateMachine`, `NodeState`, and the generated proto message classes.
-- Physics layers (2D): `Ground`, `Player`, `Interactable`, `Tool`, `Object`, `Collectable`.
-- Input actions: `walk_up` / `walk_down` / `walk_left` / `walk_right` (WASD / arrows) and `hit` (left mouse).
+- Global classes (via `class_name`): `ProtoLog`, and the generated proto message classes under `scripts/proto_res/`.
