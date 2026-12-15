@@ -1,5 +1,7 @@
 [gd_scene load_steps=2 format=3]
 
+[ext_resource type="Script" path="res://scripts/map3d/crosshair.gd" id="1_crosshair"]
+
 [node name="Crosshair" type="Control"]
 layout_mode = 3
 anchors_preset = 8
@@ -12,32 +14,4 @@ offset_top = -10.0
 offset_right = 10.0
 offset_bottom = 10.0
 mouse_filter = 2
-
-[node name="VLine" type="ColorRect" parent="."]
-layout_mode = 1
-anchors_preset = 15
-anchor_right = 1.0
-anchor_bottom = 1.0
-offset_left = 9.0
-offset_right = 11.0
-color = Color(1, 0.365, 0.365, 0.9)
-
-[node name="HLine" type="ColorRect" parent="."]
-layout_mode = 1
-anchors_preset = 15
-anchor_right = 1.0
-anchor_bottom = 1.0
-offset_top = 9.0
-offset_bottom = 11.0
-color = Color(1, 0.365, 0.365, 0.9)
-
-[node name="Dot" type="ColorRect" parent="."]
-layout_mode = 1
-anchors_preset = 15
-anchor_right = 1.0
-anchor_bottom = 1.0
-offset_left = 9.0
-offset_top = 9.0
-offset_right = 11.0
-offset_bottom = 11.0
-color = Color(1, 0.365, 0.365, 1)
+script = ExtResource("1_crosshair")
