@@ -469,8 +469,6 @@ func get_sun() -> DirectionalLight3D:
 func set_torch_visible(visible_flag: bool) -> void:
 	if _torch:
 		_torch.visible = visible_flag
-		# 如果提灯隐藏, 自动切换到半球环境光 (mirror scene.js 的 "提灯" 逻辑)
-		# 这里暂时不切换, 留作扩展点。
 
 ## 获取当前时间 (毫秒)
 func get_time_millis() -> int:

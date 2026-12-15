@@ -8,7 +8,7 @@ offset_bottom = 42.0
 grow_horizontal = 2
 mouse_filter = 2
 
-[node name="Row" type="HBoxContainer" parent="."]
+[node name="MainRow" type="HBoxContainer" parent="."]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
@@ -17,10 +17,17 @@ offset_left = 10.0
 offset_top = 0.0
 offset_right = -10.0
 offset_bottom = 0.0
+theme_override_constants/separation = 8
+mouse_filter = 2
+
+[node name="LeftSection" type="HBoxContainer" parent="MainRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_stretch_ratio = 1.0
 theme_override_constants/separation = 14
 mouse_filter = 2
 
-[node name="Wordmark" type="Label" parent="Row"]
+[node name="Wordmark" type="Label" parent="MainRow/LeftSection"]
 layout_mode = 2
 custom_minimum_size = Vector2(0, 42)
 theme_override_colors/font_color = Color(0.917647, 0.94902, 1, 1)
@@ -28,7 +35,7 @@ theme_override_font_sizes/font_size = 15
 text = "AVANT"
 mouse_filter = 2
 
-[node name="WordmarkSub" type="Label" parent="Row"]
+[node name="WordmarkSub" type="Label" parent="MainRow/LeftSection"]
 layout_mode = 2
 custom_minimum_size = Vector2(0, 42)
 theme_override_colors/font_color = Color(0.435294, 0.913725, 0.690196, 1)
@@ -36,12 +43,12 @@ theme_override_font_sizes/font_size = 9
 text = "MAPSVR·3D"
 mouse_filter = 2
 
-[node name="SegConn" type="HBoxContainer" parent="Row"]
+[node name="SegConn" type="HBoxContainer" parent="MainRow/LeftSection"]
 layout_mode = 2
 custom_minimum_size = Vector2(0, 42)
 theme_override_constants/separation = 7
 
-[node name="ConnDot" type="ColorRect" parent="Row/SegConn"]
+[node name="ConnDot" type="ColorRect" parent="MainRow/LeftSection/SegConn"]
 layout_mode = 2
 custom_minimum_size = Vector2(7, 7)
 offset_top = 17.0
@@ -50,7 +57,7 @@ size_flags_vertical = 4
 color = Color(0.227451, 0.27451, 0.34902, 1)
 mouse_filter = 2
 
-[node name="ConnState" type="Label" parent="Row/SegConn"]
+[node name="ConnState" type="Label" parent="MainRow/LeftSection/SegConn"]
 layout_mode = 2
 custom_minimum_size = Vector2(0, 42)
 theme_override_colors/font_color = Color(0.560784, 0.65098, 0.784314, 1)
@@ -58,12 +65,12 @@ theme_override_font_sizes/font_size = 11
 text = "离线"
 mouse_filter = 2
 
-[node name="SegUser" type="HBoxContainer" parent="Row"]
+[node name="SegUser" type="HBoxContainer" parent="MainRow/LeftSection"]
 layout_mode = 2
 custom_minimum_size = Vector2(0, 42)
 theme_override_constants/separation = 7
 
-[node name="TlblUser" type="Label" parent="Row/SegUser"]
+[node name="TlblUser" type="Label" parent="MainRow/LeftSection/SegUser"]
 layout_mode = 2
 custom_minimum_size = Vector2(0, 42)
 theme_override_colors/font_color = Color(0.560784, 0.65098, 0.784314, 1)
@@ -71,7 +78,7 @@ theme_override_font_sizes/font_size = 9
 text = "USER"
 mouse_filter = 2
 
-[node name="TvalUser" type="Label" parent="Row/SegUser"]
+[node name="TvalUser" type="Label" parent="MainRow/LeftSection/SegUser"]
 layout_mode = 2
 custom_minimum_size = Vector2(0, 42)
 theme_override_colors/font_color = Color(0.862745, 0.909804, 1, 1)
@@ -79,12 +86,12 @@ theme_override_font_sizes/font_size = 11
 text = "—"
 mouse_filter = 2
 
-[node name="SegMap" type="HBoxContainer" parent="Row"]
+[node name="SegMap" type="HBoxContainer" parent="MainRow/LeftSection"]
 layout_mode = 2
 custom_minimum_size = Vector2(0, 42)
 theme_override_constants/separation = 7
 
-[node name="TlblMap" type="Label" parent="Row/SegMap"]
+[node name="TlblMap" type="Label" parent="MainRow/LeftSection/SegMap"]
 layout_mode = 2
 custom_minimum_size = Vector2(0, 42)
 theme_override_colors/font_color = Color(0.560784, 0.65098, 0.784314, 1)
@@ -92,7 +99,7 @@ theme_override_font_sizes/font_size = 9
 text = "MAP"
 mouse_filter = 2
 
-[node name="TvalMap" type="Label" parent="Row/SegMap"]
+[node name="TvalMap" type="Label" parent="MainRow/LeftSection/SegMap"]
 layout_mode = 2
 custom_minimum_size = Vector2(0, 42)
 theme_override_colors/font_color = Color(0.862745, 0.909804, 1, 1)
@@ -100,12 +107,12 @@ theme_override_font_sizes/font_size = 11
 text = "—"
 mouse_filter = 2
 
-[node name="SegSeq" type="HBoxContainer" parent="Row"]
+[node name="SegSeq" type="HBoxContainer" parent="MainRow/LeftSection"]
 layout_mode = 2
 custom_minimum_size = Vector2(0, 42)
 theme_override_constants/separation = 7
 
-[node name="TlblSeq" type="Label" parent="Row/SegSeq"]
+[node name="TlblSeq" type="Label" parent="MainRow/LeftSection/SegSeq"]
 layout_mode = 2
 custom_minimum_size = Vector2(0, 42)
 theme_override_colors/font_color = Color(0.560784, 0.65098, 0.784314, 1)
@@ -113,7 +120,7 @@ theme_override_font_sizes/font_size = 9
 text = "SEQ"
 mouse_filter = 2
 
-[node name="TvalSeq" type="Label" parent="Row/SegSeq"]
+[node name="TvalSeq" type="Label" parent="MainRow/LeftSection/SegSeq"]
 layout_mode = 2
 custom_minimum_size = Vector2(0, 42)
 theme_override_colors/font_color = Color(0.862745, 0.909804, 1, 1)
@@ -121,12 +128,12 @@ theme_override_font_sizes/font_size = 11
 text = "0"
 mouse_filter = 2
 
-[node name="SegRtt" type="HBoxContainer" parent="Row"]
+[node name="SegRtt" type="HBoxContainer" parent="MainRow/LeftSection"]
 layout_mode = 2
 custom_minimum_size = Vector2(0, 42)
 theme_override_constants/separation = 7
 
-[node name="TlblRtt" type="Label" parent="Row/SegRtt"]
+[node name="TlblRtt" type="Label" parent="MainRow/LeftSection/SegRtt"]
 layout_mode = 2
 custom_minimum_size = Vector2(0, 42)
 theme_override_colors/font_color = Color(0.560784, 0.65098, 0.784314, 1)
@@ -134,7 +141,7 @@ theme_override_font_sizes/font_size = 9
 text = "RTT"
 mouse_filter = 2
 
-[node name="TvalRtt" type="Label" parent="Row/SegRtt"]
+[node name="TvalRtt" type="Label" parent="MainRow/LeftSection/SegRtt"]
 layout_mode = 2
 custom_minimum_size = Vector2(0, 42)
 theme_override_colors/font_color = Color(0.862745, 0.909804, 1, 1)
@@ -142,12 +149,12 @@ theme_override_font_sizes/font_size = 11
 text = "—"
 mouse_filter = 2
 
-[node name="SegOnline" type="HBoxContainer" parent="Row"]
+[node name="SegOnline" type="HBoxContainer" parent="MainRow/LeftSection"]
 layout_mode = 2
 custom_minimum_size = Vector2(0, 42)
 theme_override_constants/separation = 7
 
-[node name="TlblOnline" type="Label" parent="Row/SegOnline"]
+[node name="TlblOnline" type="Label" parent="MainRow/LeftSection/SegOnline"]
 layout_mode = 2
 custom_minimum_size = Vector2(0, 42)
 theme_override_colors/font_color = Color(0.560784, 0.65098, 0.784314, 1)
@@ -155,7 +162,7 @@ theme_override_font_sizes/font_size = 9
 text = "在线"
 mouse_filter = 2
 
-[node name="TvalOnline" type="Label" parent="Row/SegOnline"]
+[node name="TvalOnline" type="Label" parent="MainRow/LeftSection/SegOnline"]
 layout_mode = 2
 custom_minimum_size = Vector2(0, 42)
 theme_override_colors/font_color = Color(0.862745, 0.909804, 1, 1)
@@ -163,26 +170,28 @@ theme_override_font_sizes/font_size = 11
 text = "0"
 mouse_filter = 2
 
-[node name="Spacer" type="Control" parent="Row"]
+[node name="RightSection" type="HBoxContainer" parent="MainRow"]
 layout_mode = 2
-size_flags_horizontal = 3
+size_flags_horizontal = 0
+size_flags_stretch_ratio = 0.0
+theme_override_constants/separation = 8
 mouse_filter = 2
 
-[node name="AuthorityTab" type="Button" parent="Row"]
+[node name="AuthorityTab" type="Button" parent="MainRow/RightSection"]
 layout_mode = 2
 custom_minimum_size = Vector2(0, 42)
 theme_override_colors/font_color = Color(0.560784, 0.65098, 0.784314, 1)
 theme_override_font_sizes/font_size = 11
 text = "漂移 ▸"
 
-[node name="ConsoleTab" type="Button" parent="Row"]
+[node name="ConsoleTab" type="Button" parent="MainRow/RightSection"]
 layout_mode = 2
 custom_minimum_size = Vector2(0, 42)
 theme_override_colors/font_color = Color(0.560784, 0.65098, 0.784314, 1)
 theme_override_font_sizes/font_size = 11
 text = "控制台 ▸"
 
-[node name="SettingsTab" type="Button" parent="Row"]
+[node name="SettingsTab" type="Button" parent="MainRow/RightSection"]
 layout_mode = 2
 custom_minimum_size = Vector2(0, 42)
 theme_override_colors/font_color = Color(0.560784, 0.65098, 0.784314, 1)

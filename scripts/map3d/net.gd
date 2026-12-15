@@ -22,6 +22,8 @@ extends Node
 # 不 import world/player/ui — 上层 (game_main.gd) 通过回调转接 (与 net.js 一致)。
 # ============================================================
 
+const Config = preload("res://scripts/map3d/config.gd")
+
 const ProtoAdapterScript = preload("res://scripts/map3d/proto_adapter.gd")
 
 ## 共享状态节点 (持有 conn: WebSocketPeer)。由 orchestrator 通过 init() 注入。
@@ -41,6 +43,11 @@ var _sent_cbs: Array = []    # 发送成功后回调 (用于刷新 SEQ 遥测)
 
 func _init() -> void:
 	_proto = ProtoAdapterScript.new()
+
+## 返回协议编解码适配器实例 (供上层 game_main.gd 等做消息编解码)。
+## 适配器无状态, net 自持一个实例; 上层通过此方法获取, 避免重复创建。
+func get_proto_adapter() -> RefCounted:
+	return _proto
 
 ## 注入共享状态节点 (持有 conn)。由 orchestrator 在创建 net 后调用。
 func init(state: Node) -> void:
@@ -85,7 +92,8 @@ func open(url: String) -> void:
 		push_error("Net: 未注入 state 节点, 无法连接")
 		_dispatch_error("state not injected")
 		return
-	ProtoLog.event("正在连接 " + url)
+	if Config.DEBUG_LOG:
+		print("[Net] 正在连接 " + url)
 	var ws := WebSocketPeer.new()
 	var err := ws.connect_to_url(url)
 	if err != OK:
@@ -93,6 +101,8 @@ func open(url: String) -> void:
 		_dispatch_error("connect_to_url failed: %d" % err)
 		return
 	_state.conn = ws
+	if Config.DEBUG_LOG:
+		print("[Net] connect_to_url 调用成功, 等待 _poll 检测连接状态")
 	# on_open 在 _poll() 检测到 STATE_OPEN 时触发 (与 JS 的 ws.onopen 异步触发一致)
 
 ## 主动断开连接。之后 WebSocket 进入 CLOSED 状态。
@@ -106,8 +116,12 @@ func close() -> void:
 ## 未连接时直接返回 (与原版 "未连接不发送" 一致)。
 func send(type_name: String, obj: Dictionary, cmd: int) -> void:
 	var ws := _socket()
-	if ws == null or ws.get_ready_state() != WebSocketPeer.STATE_OPEN:
-		ProtoLog.warn("未连接, 已忽略发送 cmd=%d (%s)" % [cmd, type_name])
+	if ws == null:
+		ProtoLog.warn("未连接, 已忽略发送 cmd=%d (%s): socket 为 null" % [cmd, type_name])
+		return
+	var state := ws.get_ready_state()
+	if state != WebSocketPeer.STATE_OPEN:
+		ProtoLog.warn("未连接, 已忽略发送 cmd=%d (%s): 连接状态=%d" % [cmd, type_name, state])
 		return
 	var pkg: PackedByteArray = _proto.encode(cmd, type_name, obj)
 	if pkg.is_empty():
@@ -117,7 +131,8 @@ func send(type_name: String, obj: Dictionary, cmd: int) -> void:
 	if err != OK:
 		push_error("Net: send failed: %d" % err)
 		return
-	ProtoLog.send(cmd, pkg, type_name)
+	if Config.DEBUG_LOG:
+		print("[Net] → 已发送 cmd=%d (%s), 字节数=%d" % [cmd, type_name, pkg.size()])
 	for h in _sent_cbs:
 		h.call()
 
@@ -137,6 +152,8 @@ func _poll() -> void:
 		WebSocketPeer.STATE_OPEN:
 			if not _connected:
 				_connected = true
+				if Config.DEBUG_LOG:
+					print("[Net] ✓ 连接已建立")
 				_dispatch_open()
 			while ws.get_available_packet_count():
 				_handle_packet(ws.get_packet())
@@ -147,6 +164,8 @@ func _poll() -> void:
 				_connected = false
 				var code := ws.get_close_code()
 				var reason := ws.get_close_reason()
+				if Config.DEBUG_LOG:
+					print("[Net] ✗ 连接已断开 code=%d %s" % [code, reason])
 				_dispatch_close(code, reason)
 
 func _handle_packet(packet: PackedByteArray) -> void:
@@ -157,26 +176,31 @@ func _handle_packet(packet: PackedByteArray) -> void:
 		return
 	var cmd: int = decoded.cmd
 	var payload: PackedByteArray = decoded.protocol
-	ProtoLog.recv(cmd, payload)
+	if Config.DEBUG_LOG:
+		print("[Net] ← 收到 cmd=%d, 字节数=%d" % [cmd, payload.size()])
 	if _msg_handlers.has(cmd):
 		_msg_handlers[cmd].call(cmd, payload)
 	else:
-		ProtoLog.warn("cmd=%d 无处理器, 已丢弃" % cmd)
+		if Config.DEBUG_LOG:
+			print("[Net] ⚠ cmd=%d 无处理器, 已丢弃" % cmd)
 
 # ------------------------------------------------------------
 # 回调分发 (与 net.js 的 openCbs/closeCbs/errorCbs/failCbs/sentCbs 一致)
 # ------------------------------------------------------------
 func _dispatch_open() -> void:
-	ProtoLog.event("连接已建立")
+	if Config.DEBUG_LOG:
+		print("[Net] 连接已建立 (回调)")
 	for h in _open_cbs:
 		h.call()
 
 func _dispatch_close(code: int, reason: String) -> void:
-	ProtoLog.event("连接已断开 code=%d %s" % [code, reason])
+	if Config.DEBUG_LOG:
+		print("[Net] 连接已断开 code=%d %s (回调)" % [code, reason])
 	for h in _close_cbs:
 		h.call(code, reason)
 
 func _dispatch_error(err: String) -> void:
-	ProtoLog.event("错误: " + err)
+	if Config.DEBUG_LOG:
+		print("[Net] 错误: " + err)
 	for h in _error_cbs:
 		h.call(err)

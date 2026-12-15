@@ -38,6 +38,7 @@ var session := {
 	# 地图
 	"GROUND_Y": Config.GROUND_Y_DEFAULT,
 	"mapName": "",
+	"entered_map": false,  # 是否已进入地图
 	# 床
 	"selfSleeping": false,
 	"selfSleepBedId": null,

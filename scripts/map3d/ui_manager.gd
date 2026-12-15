@@ -139,16 +139,18 @@ func _ready() -> void:
 func _cache_nodes() -> void:
 	var telem := get_node_or_null("TelemetryBar")
 	if telem:
-		_conn_dot = telem.get_node_or_null("Row/SegConn/ConnDot")
-		_conn_state = telem.get_node_or_null("Row/SegConn/ConnState")
-		_tval_user = telem.get_node_or_null("Row/SegUser/TvalUser")
-		_tval_map = telem.get_node_or_null("Row/SegMap/TvalMap")
-		_tval_seq = telem.get_node_or_null("Row/SegSeq/TvalSeq")
-		_tval_rtt = telem.get_node_or_null("Row/SegRtt/TvalRtt")
-		_tval_online = telem.get_node_or_null("Row/SegOnline/TvalOnline")
-		_console_tab = telem.get_node_or_null("Row/ConsoleTab")
-		_authority_tab = telem.get_node_or_null("Row/AuthorityTab")
-		_settings_tab = telem.get_node_or_null("Row/SettingsTab")
+		var left := telem.get_node_or_null("MainRow/LeftSection")
+		var right := telem.get_node_or_null("MainRow/RightSection")
+		_conn_dot = left.get_node_or_null("SegConn/ConnDot") if left else null
+		_conn_state = left.get_node_or_null("SegConn/ConnState") if left else null
+		_tval_user = left.get_node_or_null("SegUser/TvalUser") if left else null
+		_tval_map = left.get_node_or_null("SegMap/TvalMap") if left else null
+		_tval_seq = left.get_node_or_null("SegSeq/TvalSeq") if left else null
+		_tval_rtt = left.get_node_or_null("SegRtt/TvalRtt") if left else null
+		_tval_online = left.get_node_or_null("SegOnline/TvalOnline") if left else null
+		_console_tab = right.get_node_or_null("ConsoleTab") if right else null
+		_authority_tab = right.get_node_or_null("AuthorityTab") if right else null
+		_settings_tab = right.get_node_or_null("SettingsTab") if right else null
 	var console := get_node_or_null("ConsolePanel")
 	if console:
 		_console_panel = console

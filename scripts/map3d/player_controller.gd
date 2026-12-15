@@ -60,13 +60,28 @@ func init(scene: Node3D, state: Node, net: Node, scene_builder: Node, ui: Node, 
 	_world_builder = world_builder
 
 func _ready() -> void:
-	# 启动输入发送定时器 (80ms 间隔, mirror main.js:298-336)
+	# 创建输入发送定时器但不启动 (80ms 间隔, mirror main.js:298-336)
+	# 定时器会在收到进入地图响应后才启动
 	_input_timer = Timer.new()
 	_input_timer.wait_time = Config.INPUT_SEND_INTERVAL / 1000.0
 	_input_timer.timeout.connect(_send_input_to_server)
-	_input_timer.autostart = true
+	_input_timer.autostart = false  # 不自动启动
 	add_child(_input_timer)
-	_input_timer.start()
+
+
+# ============================================================
+# 输入发送控制 (mirror main.js:298-336 的 setInterval 逻辑)
+# ============================================================
+## 启动输入发送定时器 (仅在进入地图后调用)
+func start_input_timer() -> void:
+	if _input_timer:
+		_input_timer.start()
+
+
+## 停止输入发送定时器
+func stop_input_timer() -> void:
+	if _input_timer:
+		_input_timer.stop()
 
 # ============================================================
 # 读取当前userId (mirror state.js 的 session.selfId)
@@ -381,6 +396,9 @@ func _update_camera() -> void:
 # ============================================================
 func _send_input_to_server() -> void:
 	if _state == null:
+		return
+	# 检查是否真正进入地图 (entered_map 标志)
+	if not _state.session.get("entered_map", false):
 		return
 	if _state.session.get("selfId", null) == null:
 		return

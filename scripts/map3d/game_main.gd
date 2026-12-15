@@ -11,6 +11,7 @@ extends Node
 
 const Config = preload("res://scripts/map3d/config.gd")
 const ProtoCmdScript = preload("res://scripts/proto_res/proto_cmd.gd")
+const ProtoAdapterScript = preload("res://scripts/map3d/proto_adapter.gd")
 const StateScript = preload("res://scripts/map3d/state.gd")
 const NetScript = preload("res://scripts/map3d/net.gd")
 const PlayerControllerScript = preload("res://scripts/map3d/player_controller.gd")
@@ -119,14 +120,20 @@ func _ready() -> void:
 # ============================================================
 func _cache_console_nodes() -> void:
 	if not _ui:
+		if Config.DEBUG_LOG:
+			print("[Console] ✗ _ui 为 null")
 		return
 
 	var console := _ui.get_node_or_null("ConsolePanel")
 	if console == null:
+		if Config.DEBUG_LOG:
+			print("[Console] ✗ ConsolePanel 节点不存在")
 		return
 
 	var vbox := console.get_node_or_null("Scroll/VBox")
 	if vbox == null:
+		if Config.DEBUG_LOG:
+			print("[Console] ✗ Scroll/VBox 节点不存在")
 		return
 
 	# 按钮
@@ -136,6 +143,11 @@ func _cache_console_nodes() -> void:
 		_btn_login = actions.get_node_or_null("BtnLogin")
 		_btn_enter = actions.get_node_or_null("BtnEnter")
 		_btn_create_user = actions.get_node_or_null("BtnCreateUser")
+		if Config.DEBUG_LOG:
+			print("[Console] ✓ 按钮节点缓存完成: connect=" + str(_btn_connect != null) + ", login=" + str(_btn_login != null) + ", enter=" + str(_btn_enter != null) + ", createUser=" + str(_btn_create_user != null))
+	else:
+		if Config.DEBUG_LOG:
+			print("[Console] ✗ Actions 节点不存在")
 
 	# 输入框
 	var field_url := vbox.get_node_or_null("FieldUrl")
@@ -164,15 +176,23 @@ func _cache_console_nodes() -> void:
 func _wire_console_buttons() -> void:
 	if _btn_connect:
 		_btn_connect.pressed.connect(_on_btn_connect_pressed)
+		if Config.DEBUG_LOG:
+			print("[Console] ✓ 已连接按钮: 连接")
 
 	if _btn_login:
 		_btn_login.pressed.connect(_on_btn_login_pressed)
+		if Config.DEBUG_LOG:
+			print("[Console] ✓ 已连接按钮: 登录")
 
 	if _btn_enter:
 		_btn_enter.pressed.connect(_on_btn_enter_pressed)
+		if Config.DEBUG_LOG:
+			print("[Console] ✓ 已连接按钮: 进入3D地图")
 
 	if _btn_create_user:
 		_btn_create_user.pressed.connect(_on_btn_create_user_pressed)
+		if Config.DEBUG_LOG:
+			print("[Console] ✓ 已连接按钮: 注册账号")
 
 # ============================================================
 # 消息处理注册
@@ -273,23 +293,50 @@ func _on_btn_login_pressed() -> void:
 	_net.send("ProtoCSReqLogin", msg, ProtoCmdScript.ProtoCmd.CS_REQ_LOGIN)
 
 func _on_btn_enter_pressed() -> void:
-	if not _net.is_socket_connected():
+	if Config.DEBUG_LOG:
+		print("[EnterMap] ▶ 点击了'进入3D地图'按钮")
+	
+	# 检查 _net 是否注入
+	if _net == null:
+		push_error("[EnterMap] ✗ _net 为 null, 无法发送消息")
 		return
-	if _state.session.get("selfId") == null:
-		_ui.log("✗ 进入地图失败: 尚未登录")
+	
+	# 检查登录状态
+	var self_id = _state.session.get("selfId")
+	if Config.DEBUG_LOG:
+		print("[EnterMap] 检查登录状态, selfId=" + str(self_id))
+	if self_id == null:
+		if Config.DEBUG_LOG:
+			print("[EnterMap] ✗ 尚未登录 (selfId 为 null)")
 		return
-
-	var map_id := Config.DEFAULT_MAP_ID
+	
+	if Config.DEBUG_LOG:
+		print("[EnterMap] ✓ 已登录, selfId=" + str(self_id))
+	
+	# 获取地图 ID
+	var map_id := 4  # 默认值
 	if _edit_map_id:
 		var map_id_str := _edit_map_id.text.strip_edges()
+		if Config.DEBUG_LOG:
+			print("[EnterMap] 地图 ID 输入: '" + map_id_str + "'")
 		if map_id_str.is_empty():
-			_ui.log("✗ 进入地图失败: 地图 ID 不可为空")
+			if Config.DEBUG_LOG:
+				print("[EnterMap] ✗ 地图 ID 不可为空")
 			return
 		if not map_id_str.is_valid_int():
-			_ui.log("✗ 进入地图失败: 地图 ID 必须为整数")
+			if Config.DEBUG_LOG:
+				print("[EnterMap] ✗ 地图 ID 必须为整数, 但得到: '" + map_id_str + "'")
 			return
 		map_id = map_id_str.to_int()
-
+		if Config.DEBUG_LOG:
+			print("[EnterMap] 地图 ID  来自输入: '" + map_id_str + "' → " + str(map_id))
+	else:
+		if Config.DEBUG_LOG:
+			print("[EnterMap] ✗ _edit_map_id 为 null")
+	
+	# 发送进入地图请求
+	if Config.DEBUG_LOG:
+		print("[EnterMap] → 发送进入地图请求: mapId=" + str(map_id))
 	var msg := {
 		"mapId": map_id,
 	}
@@ -317,25 +364,47 @@ func _on_btn_create_user_pressed() -> void:
 # 消息处理
 # ============================================================
 func _on_message_login(_cmd: int, payload: PackedByteArray) -> void:
+	if Config.DEBUG_LOG:
+		print("[Login] 收到登录响应, payload 长度: " + str(payload.size()))
+	
 	var data := _decode_message(payload, "ProtoCSResLogin")
+	if Config.DEBUG_LOG:
+		print("[Login] 解码后的数据: " + str(data))
+	
 	if data.is_empty():
-		_ui.log("✗ 登录失败: 解码失败")
+		print("[Login] ✗ 登录失败: 解码失败")
 		return
 
 	var ret := int(data.get("ret"))
+	if Config.DEBUG_LOG:
+		print("[Login] 返回码 ret=" + str(ret))
+	
 	if ret != 0:
-		_ui.log("✗ 登录失败: ret=%d" % ret)
+		if Config.DEBUG_LOG:
+			print("[Login] ✗ 登录失败: ret=" + str(ret))
 		return
 
 	var sid := str(data.get("sessionId"))
+	if Config.DEBUG_LOG:
+		print("[Login] 原始 sessionId: '" + sid + "'")
+	
 	if sid.is_empty() or sid == "—":
-		_ui.log("✗ 登录失败: 未获取到 sessionId")
+		if Config.DEBUG_LOG:
+			print("[Login] ✗ 登录失败: 未获取到 sessionId (为空或为 '—')")
 		_ui.set_conn("error")
 		return
 
+	if Config.DEBUG_LOG:
+		print("[Login] ✓ 成功获取 sessionId: " + sid)
+		print("[Login] 更新状态: selfId=" + sid)
+	
 	_state.session["selfId"] = sid
 	_state.session["userId"] = _edit_user_id.text.strip_edges()
-
+	
+	if Config.DEBUG_LOG:
+		print("[Login] 状态已更新, 当前 selfId=" + str(_state.session.get("selfId")) + ", userId=" + str(_state.session.get("userId")))
+		print("[Login] 登录处理完毕, 输出请求: " + str(data))
+	
 	_ui.log("✓ 登录成功, sessionId=" + sid)
 	_ui.set_conn("online")
 	_ui.update_user(sid)
@@ -391,6 +460,10 @@ func _on_message_pong(_cmd: int, payload: PackedByteArray) -> void:
 # ============================================================
 func _on_rtt_timer_timeout() -> void:
 	if not _net.is_socket_connected():
+		return
+
+	# 检查是否真正进入地图 (entered_map 标志)
+	if not _state.session.get("entered_map", false):
 		return
 
 	var last_seq: int = _state.session.get("lastSeq")
@@ -476,10 +549,39 @@ func _on_message_state_data(_cmd: int, payload: PackedByteArray) -> void:
 		_ui.update_online(players_data.size())
 
 	for p in players_data:
-		var pid = str(p.get("userId", ""))
-		var world_x: float = float(p.get("x", 0))
-		var world_y: float = float(p.get("y", 0))
-		var world_z: float = float(p.get("z", 0))
+		# p 可能是 ProtoMap3DPlayerPayload 对象或字典
+		var player_id = ""
+		var world_x = 0.0
+		var world_y = 0.0
+		var world_z = 0.0
+		var hp = 200
+		var max_hp = 200
+		
+		if p is Dictionary:
+			# 字典格式
+			player_id = str(p.get("userId", ""))
+			world_x = float(p.get("x", 0))
+			world_y = float(p.get("y", 0))
+			world_z = float(p.get("z", 0))
+			hp = int(p.get("hp", 200))
+			max_hp = int(p.get("maxHp", 200))
+		else:
+			# protobuf 对象格式
+			var player_data = p.get("data") if p.has_method("get") else {}
+			if player_data.has("userId"):
+				player_id = str(player_data["userId"].field.value)
+			if player_data.has("x"):
+				world_x = float(player_data["x"].field.value)
+			if player_data.has("y"):
+				world_y = float(player_data["y"].field.value)
+			if player_data.has("z"):
+				world_z = float(player_data["z"].field.value)
+			if player_data.has("hp"):
+				hp = int(player_data["hp"].field.value)
+			if player_data.has("maxHp"):
+				max_hp = int(player_data["maxHp"].field.value)
+		
+		var pid = player_id
 
 		# 坐标转换 (mirror state.js 的 loc())
 		var local_x = world_x
@@ -499,8 +601,8 @@ func _on_message_state_data(_cmd: int, payload: PackedByteArray) -> void:
 
 			# 更新 HP (mirror main.js: session.myHp = p.hp; updateHpUI())
 			var old_hp = int(_state.session.get("myHp", 0))
-			var new_hp = int(p.get("hp", 200))
-			var new_max_hp = int(p.get("maxHp", 200))
+			var new_hp = hp
+			var new_max_hp = max_hp
 			_state.session["myHp"] = new_hp
 			_state.session["myMaxHp"] = new_max_hp
 
@@ -528,9 +630,9 @@ func _on_message_state_data(_cmd: int, payload: PackedByteArray) -> void:
 
 				# 更新 HP
 				var old_hp = int(pm.get("hp", 0))
-				var new_hp = int(p.get("hp", 0))
+				var new_hp = hp
 				pm["hp"] = new_hp
-				pm["max_hp"] = int(p.get("maxHp", 0))
+				pm["max_hp"] = max_hp
 
 				# 检测击杀: 其他玩家 HP 从 >0 降到 0 (被击杀, mirror main.js: killfeed)
 				if old_hp > 0 and new_hp == 0:
@@ -541,7 +643,16 @@ func _on_message_state_data(_cmd: int, payload: PackedByteArray) -> void:
 	# 移除不再在线的玩家
 	var current_ids := []
 	for p in players_data:
-		current_ids.append(str(p.get("userId", "")))
+		# 提取 player_id
+		var pid = ""
+		if p is Dictionary:
+			pid = str(p.get("userId", ""))
+		else:
+			var player_data = p.get("data") if p.has_method("get") else {}
+			if player_data.has("userId"):
+				pid = str(player_data["userId"].field.value)
+		if not pid.is_empty():
+			current_ids.append(pid)
 
 	var players = _state.store.get("players", {})
 	var to_remove := []
@@ -566,6 +677,11 @@ func _on_message_enter_res(_cmd: int, payload: PackedByteArray) -> void:
 		return
 	var ret := int(data.get("ret", 0))
 	if ret == 0:
+		# 标记已进入地图
+		_state.session["entered_map"] = true
+		# 启动输入定时器
+		if _player_controller:
+			_player_controller.start_input_timer()
 		if _ui:
 			_ui.update_map(int(data.get("mapId", 0)))
 			_ui.set_console(false)
@@ -817,31 +933,48 @@ func _on_message_player_hurt(_cmd: int, payload: PackedByteArray) -> void:
 # 工具函数
 # ============================================================
 func _decode_message(payload: PackedByteArray, type_name: String) -> Dictionary:
+	if Config.DEBUG_LOG:
+		print("[Decode] 开始解码消息, 类型: " + type_name + ", payload 长度: " + str(payload.size()))
+	
 	# 需要 ProtoAdapter 实例
 	var adapter := _get_proto_adapter()
 	if adapter == null:
+		if Config.DEBUG_LOG:
+			print("[Decode] ✗ 获取 adapter 失败")
 		return {}
 
+	if Config.DEBUG_LOG:
+		print("[Decode] 调用 adapter.decode_message...")
 	var message: Object = adapter.decode_message(payload, type_name)
 	if message == null:
+		if Config.DEBUG_LOG:
+			print("[Decode] ✗ decode_message 返回 null")
 		return {}
 
-	# 返回一个 dictionary with all properties
+	# 消息类的字段存放在 data 字典 (tag -> PBServiceField), 每个 PBServiceField
+	# 持有 .field (PBField, 含 .name / .value)。脚本属性只有 data 与私有 __xxx,
+	# 因此不能用 get_property_list() 取字段, 必须遍历 data 提取 name/value。
 	var result := {}
-	for prop in message.get_property_list():
-		var prop_name: String = prop["name"]
-		if prop_name.begins_with("_"):
-			continue
-		var prop_value = message.get(prop_name)
-		if prop_value != null:
-			result[prop_name] = prop_value
+	var data: Dictionary = message.get("data")
+	for tag in data:
+		var field = data[tag].field
+		result[field.name] = field.value
 
+	if Config.DEBUG_LOG:
+		print("[Decode] 解码完成, 返回字典: " + str(result))
 	return result
 
 func _get_proto_adapter() -> RefCounted:
+	if Config.DEBUG_LOG:
+		print("[Adapter] 获取 ProtoAdapter 实例...")
 	# 从 net 节点获取 ProtoAdapter 实例
 	if _net and _net.has_method("get_proto_adapter"):
-		return _net.get_proto_adapter()
+		var adapter = _net.get_proto_adapter()
+		if Config.DEBUG_LOG:
+			print("[Adapter] 获取到 adapter: " + str(adapter))
+		return adapter
+	if Config.DEBUG_LOG:
+		print("[Adapter] ✗ _net 或 get_proto_adapter 方法不存在")
 	return null
 
 # ============================================================
