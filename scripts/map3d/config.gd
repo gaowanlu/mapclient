@@ -22,7 +22,7 @@ const PLAYER_RADIUS := 0.6    ## 玩家碰撞半径
 # ---- 地图 ----
 const MAP_DATA_SCALE := 1000   ## 服务器坐标缩放: 本地单位×1000
 const MAP_EXTENT := 60       ## 小地图半宽 (世界单位)
-const GROUND_Y_DEFAULT := 500000 ## 地面高度默认值 (服务器未下发时使用)
+const GROUND_Y_DEFAULT := 0   ## 地面高度默认值 (服务器未下发时使用)
 
 # ---- 视角 / 触控 ----
 const LOOK_TOUCH_SENS := 0.0045 ## 触屏瞄准灵敏度
@@ -37,7 +37,7 @@ const RTT_INTERVAL := 2500    ## RTT 探测间隔 (ms)
 const INPUT_SEND_INTERVAL := 80 ## 输入发送间隔 (ms)
 
 # ---- 调试 ----
-const DEBUG_LOG := false       ## 调试日志开关 (true=输出详细日志, false=静默运行)
+const DEBUG_LOG := true        ## 调试日志开关 (true=输出详细日志, false=静默运行)
 
 # ---- 协议 ----
 const ERR_CLIENT_VERSION_MISMATCH := 1006

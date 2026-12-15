@@ -85,106 +85,30 @@ func build_map_from_server(data: Dictionary) -> void:
 	_update_scene_for_ground_y(ground_y)
 
 	# 服务器坐标 ×1000, 客户端除以 1000 得本地单位 (mirror world.js: b.x / MAP_DATA_SCALE)
+	# 注意: _decode_message 返回的 boxes/beds 是消息对象数组 (ProtoMap3DBoxData / ProtoMap3DBedData),
+	# 需通过 _msg_to_dict 转换为字典后再访问字段。
 	var boxes: Array = data.get("boxes", [])
 	var beds: Array = data.get("beds", [])
 	var map_name: String = str(data.get("name", ""))
 
-	for b in boxes:
-		# b 是 ProtoMap3DBoxData 对象, 需要通过 data[tag].field.value 访问字段
-		var bx: float = 0.0
-		var by: float = 0.0
-		var bz: float = 0.0
-		var bw: float = 0.0
-		var bh: float = 0.0
-		var bd: float = 0.0
-		var col: int = 0
-		var has_col: bool = false
-		var collide: bool = true
-		var c: Color = Color(0.5, 0.5, 0.5)
-
-		if b is Dictionary:
-			# 兼容字典格式
-			bx = float(b.get("x", 0)) / Config.MAP_DATA_SCALE
-			by = float(b.get("y", 0)) / Config.MAP_DATA_SCALE
-			bz = float(b.get("z", 0)) / Config.MAP_DATA_SCALE
-			bw = float(b.get("w", 0)) / Config.MAP_DATA_SCALE
-			bh = float(b.get("h", 0)) / Config.MAP_DATA_SCALE
-			bd = float(b.get("d", 0)) / Config.MAP_DATA_SCALE
-			col = int(b.get("color", 0))
-			has_col = b.get("color") != null
-			collide = b.get("collide") != false
-		else:
-			# protobuf 对象格式
-			var box_data = b.get("data") if b.has_method("get") else {}
-			if box_data.has("x"):
-				bx = float(box_data["x"].field.value) / Config.MAP_DATA_SCALE
-			if box_data.has("y"):
-				by = float(box_data["y"].field.value) / Config.MAP_DATA_SCALE
-			if box_data.has("z"):
-				bz = float(box_data["z"].field.value) / Config.MAP_DATA_SCALE
-			if box_data.has("w"):
-				bw = float(box_data["w"].field.value) / Config.MAP_DATA_SCALE
-			if box_data.has("h"):
-				bh = float(box_data["h"].field.value) / Config.MAP_DATA_SCALE
-			if box_data.has("d"):
-				bd = float(box_data["d"].field.value) / Config.MAP_DATA_SCALE
-			if box_data.has("color"):
-				col = int(box_data["color"].field.value)
-				has_col = true
-			if box_data.has("collide"):
-				collide = box_data["collide"].field.value != false
+	for box_data in boxes:
+		var b := _msg_to_dict(box_data)
+		var bx: float = float(b.get("x", 0)) / Config.MAP_DATA_SCALE
+		var by: float = float(b.get("y", 0)) / Config.MAP_DATA_SCALE
+		var bz: float = float(b.get("z", 0)) / Config.MAP_DATA_SCALE
+		var bw: float = float(b.get("w", 0)) / Config.MAP_DATA_SCALE
+		var bh: float = float(b.get("h", 0)) / Config.MAP_DATA_SCALE
+		var bd: float = float(b.get("d", 0)) / Config.MAP_DATA_SCALE
+		var col: int = int(b.get("color", 0))
+		var collide: bool = bool(b.get("collide", true))
+		var c: Color = _color_from_hex(col)
 
 		add_box(bx, by, bz, bw, bh, bd, c, collide)
 
 	# 床 (mirror world.js: for (const bd of data.beds) buildBed(bd))
 	for bed_data in beds:
-		# 将 protobuf 对象转换为字典格式
-		var bed_dict := {}
-		if bed_data is Dictionary:
-			# 如果已经是字典，直接使用
-			bed_dict = bed_data
-		else:
-			# protobuf 对象，提取字段
-			var bed_data_obj = bed_data.get("data") if bed_data.has_method("get") else {}
-			if bed_data_obj.has("bedId"):
-				bed_dict["bedId"] = bed_data_obj["bedId"].field.value
-			if bed_data_obj.has("x"):
-				bed_dict["x"] = bed_data_obj["x"].field.value
-			if bed_data_obj.has("y"):
-				bed_dict["y"] = bed_data_obj["y"].field.value
-			if bed_data_obj.has("z"):
-				bed_dict["z"] = bed_data_obj["z"].field.value
-			if bed_data_obj.has("w"):
-				bed_dict["w"] = bed_data_obj["w"].field.value
-			if bed_data_obj.has("h"):
-				bed_dict["h"] = bed_data_obj["h"].field.value
-			if bed_data_obj.has("d"):
-				bed_dict["d"] = bed_data_obj["d"].field.value
-			if bed_data_obj.has("color"):
-				bed_dict["color"] = bed_data_obj["color"].field.value
-			if bed_data_obj.has("rotY"):
-				bed_dict["rotY"] = bed_data_obj["rotY"].field.value
-			# 兼容、确保 compbedData 字段存在
-			if not bed_dict.has("bedId"):
-				bed_dict["bedId"] = ""
-			if not bed_dict.has("x"):
-				bed_dict["x"] = 0.0
-			if not bed_dict.has("y"):
-				bed_dict["y"] = 0.0
-			if not bed_dict.has("z"):
-				bed_dict["z"] = 0.0
-			if not bed_dict.has("w"):
-				bed_dict["w"] = 0.0
-			if not bed_dict.has("h"):
-				bed_dict["h"] = 0.0
-			if not bed_dict.has("d"):
-				bed_dict["d"] = 0.0
-			if not bed_dict.has("color"):
-				bed_dict["color"] = 0
-			if not bed_dict.has("rotY"):
-				bed_dict["rotY"] = 0.0
-		
-		build_bed(bed_dict)
+		var bd_dict := _msg_to_dict(bed_data)
+		build_bed(bd_dict)
 
 	if _state:
 		_state.session["mapName"] = map_name
@@ -375,8 +299,32 @@ func _clear_map_meshes() -> void:
 			(m as Node).queue_free()
 	meshes.clear()
 
-	_store_obstacles().clear()
-	_store_obstacle_meshes().clear()
+## 将消息对象转换为字典 (用于 build_bed 等函数)。
+## 消息对象有 get_x()/get_y()/... 等方法, 需提取字段值。
+func _msg_to_dict(msg) -> Dictionary:
+	var result := {}
+	# ProtoMap3DBoxData 字段: x, y, z, w, h, d, color, collide
+	# ProtoMap3DBedData 字段: bedId, x, y, z, w, h, d, rotY, color
+	# 使用硬编码的字段名列表, 通过 getter 方法获取值
+	var box_fields = ["x", "y", "z", "w", "h", "d", "color", "collide"]
+	var bed_fields = ["bedId", "x", "y", "z", "w", "h", "d", "rotY", "color"]
+
+	# 检查对象类型并提取字段
+	if msg.has_method("get_x"):
+		for field in box_fields:
+			var getter_name = "get_" + field
+			if msg.has_method(getter_name):
+				var value = msg.call(getter_name)
+				result[field] = value
+
+	if msg.has_method("get_bedId"):
+		for field in bed_fields:
+			var getter_name = "get_" + field
+			if msg.has_method(getter_name):
+				var value = msg.call(getter_name)
+				result[field] = value
+
+	return result
 
 ## 颜色从十六进制整数转 Color (mirror colors.js 的 parseColor)。
 ## 兼容 "RRGGBB" (0xRRGGBB) 和 "AARRGGBB" (0xAARRGGBB) 两种格式。

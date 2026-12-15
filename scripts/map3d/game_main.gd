@@ -61,6 +61,8 @@ func _ready() -> void:
 
 	# 缓存 SceneBuilder 引用 (用于访问 camera/view_model 等节点)
 	_scene_builder = get_node_or_null("SceneBuilder")
+	if _scene_builder and _scene_builder.has_method("init"):
+		_scene_builder.init(_state)
 
 	# 获取 UI 管理器引用 (hud.tscn 的根 Control, 挂载 ui_manager.gd)
 	# 注意: 必须先获取 _ui 引用, 再传给 world_builder/player_controller/weapons 的 init()

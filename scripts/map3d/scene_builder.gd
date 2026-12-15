@@ -99,10 +99,15 @@ var _muzzle: Node3D
 # ---- 内部状态 ----
 var _ground_material: StandardMaterial3D
 var _grid_material: StandardMaterial3D
+var _state: Node  # 共享状态引用 (由 orchestrator 注入)
 
 # ============================================================
-# 初始化
+# 初始化 (由 orchestrator 调用 init 注入依赖)
 # ============================================================
+## 注入共享状态节点 (用于读取 GROUND_Y 等配置)
+func init(state: Node) -> void:
+	_state = state
+
 func _ready() -> void:
 	_build_environment()
 	_build_lights()
