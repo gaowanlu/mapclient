@@ -27,10 +27,7 @@ _mcp_game_helper="*res://addons/godot_ai/runtime/game_helper.gd"
 
 window/size/viewport_width=1280
 window/size/viewport_height=720
-window/size/window_width_override=0
-window/size/window_height_override=0
 window/stretch/mode="canvas_items"
-window/stretch/aspect="keep"
 
 [editor_plugins]
 
@@ -46,6 +43,8 @@ folder_colors={
 
 [rendering]
 
-textures/canvas_textures/default_texture_filter=1
-textures/canvas_textures/default_texture_filter_mipmaps=1
 renderer/rendering_method.mobile="gl_compatibility"
+textures/canvas_textures/default_texture_filter_mipmaps=1
+textures/vram_compression/import_etc2_astc=true
+textures/vram_compression/import_s3tc_bptc=true
+
