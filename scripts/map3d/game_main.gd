@@ -597,6 +597,9 @@ func _on_message_enter_res(_cmd: int, payload: PackedByteArray) -> void:
 		if _ui:
 			_ui.update_map(int(data.get("mapId", 0)))
 			_ui.set_console(false)
+		# 进入地图后锁定鼠标, 开启 FPS 视角控制
+		if _input_manager and _input_manager.has_method("enter_game"):
+			_input_manager.enter_game()
 	else:
 		if _ui:
 			var extra := "(地图人数已满)" if ret == 1005 else ""

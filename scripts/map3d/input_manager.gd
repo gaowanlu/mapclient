@@ -37,26 +37,45 @@ func enter_game() -> void:
 	if _is_touchscreen():
 		if _state:
 			_state.session["lastTouchTime"] = Time.get_ticks_msec()
-	else:
+		return
+	if _can_capture_mouse():
 		Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 
+## 是否允许锁定鼠标: 已进入地图、无全屏面板/聊天框占用、且非触屏设备。
+func _can_capture_mouse() -> bool:
+	if _is_touchscreen():
+		return false
+	if _ui and _ui.has_method("is_game_input_active"):
+		return bool(_ui.is_game_input_active())
+	return _state != null and bool(_state.session.get("entered_map", false))
+
+## 鼠标视角: 相对位移 → yaw/pitch (相机为默认 YXZ 欧拉序, 先绕 Y 再绕 X)。
+func _apply_mouse_look(relative: Vector2) -> void:
+	if _state == null:
+		return
+	_state.session["yaw"] = float(_state.session.get("yaw", 0.0)) - relative.x * MOUSE_SENS
+	_state.session["pitch"] = clamp(
+		float(_state.session.get("pitch", 0.0)) - relative.y * MOUSE_SENS,
+		-PI / 2 + 0.05,
+		PI / 2 - 0.05
+	)
+
+## 鼠标左键: 锁定时射击; 未锁定时点击空白处重新锁定 (点在 HUD 按钮上则交给 GUI)。
+func _handle_mouse_button(event: InputEventMouseButton) -> void:
+	if event.button_index != MOUSE_BUTTON_LEFT:
+		return
+	if Input.get_mouse_mode() == Input.MOUSE_MODE_CAPTURED:
+		if event.pressed and _weapons and _weapons.has_method("shoot"):
+			_weapons.shoot()
+		return
+	if not event.pressed or not _can_capture_mouse():
+		return
+	var vp := get_viewport()
+	if vp and vp.gui_get_hovered_control() != null:
+		return
+	Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventMouseMotion:
-		if Input.get_mouse_mode() == Input.MOUSE_MODE_CAPTURED:
-			if _state:
-				var sensitivity: float = MOUSE_SENS
-				var yaw: float = -event.relative.x * sensitivity
-				var pitch: float = -event.relative.y * sensitivity
-				_state.session["yaw"] += yaw
-				_state.session["pitch"] = clamp(_state.session["pitch"] + pitch, -PI/2 + 0.05, PI/2 - 0.05)
-	
-	if event is InputEventMouseButton:
-		if event.button_index == MOUSE_BUTTON_LEFT:
-			if Input.get_mouse_mode() == Input.MOUSE_MODE_CAPTURED:
-				if event.pressed:
-					if _weapons and _weapons.has_method("shoot"):
-						_weapons.shoot()
-	
 	if event is InputEventKey:
 		if event.pressed and not event.echo:
 			if event.keycode == KEY_E and _state:
@@ -218,6 +237,16 @@ func _handle_touch_end(touches: Array) -> void:
 		_state.session["lastTouchTime"] = Time.get_ticks_msec()
 
 func _input(event: InputEvent) -> void:
+	# 鼠标事件先于 GUI 处理: 全屏 HUD/面板不会吞掉视角与射击输入。
+	if event is InputEventMouseMotion:
+		if Input.get_mouse_mode() == Input.MOUSE_MODE_CAPTURED:
+			_apply_mouse_look(event.relative)
+		return
+
+	if event is InputEventMouseButton:
+		_handle_mouse_button(event)
+		return
+
 	if not _is_touchscreen():
 		return
 	

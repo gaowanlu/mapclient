@@ -275,6 +275,25 @@ func _state_text(state: String) -> String:
 		_:
 			return state
 
+## 是否处于"游戏内"输入状态: 已进入地图, 且没有全屏面板/聊天输入占用鼠标。
+func is_game_input_active() -> bool:
+	if _state == null:
+		return false
+	if not _state.session.get("entered_map", false):
+		return false
+	if _state.session.get("chatOpen", false):
+		return false
+	return not (_console_open or _authority_open or _settings_open)
+
+## 按当前界面状态同步鼠标模式: 游戏内锁定鼠标, 打开面板/聊天时释放鼠标。
+func _sync_mouse_mode() -> void:
+	if DisplayServer.is_touchscreen_available():
+		return
+	if is_game_input_active():
+		Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+	else:
+		Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+
 # ---- 控制台独立界面 展开/收起 (控制台为全屏覆盖层, 打开时置顶盖住其它 HUD 层) ----
 func set_console(open: bool) -> void:
 	_console_open = open
@@ -286,6 +305,7 @@ func set_console(open: bool) -> void:
 			_console_panel.z_index = 100
 	if _console_tab:
 		_console_tab.text = "◂ 控制台" if open else "控制台 ▸"
+	_sync_mouse_mode()
 
 func _on_console_tab_pressed() -> void:
 	set_console(not _console_open)
@@ -304,6 +324,7 @@ func set_authority(open: bool) -> void:
 			_authority_panel.z_index = 100
 	if _authority_tab:
 		_authority_tab.text = "◂ 漂移" if open else "漂移 ▸"
+	_sync_mouse_mode()
 
 func _on_authority_tab_pressed() -> void:
 	set_authority(not _authority_open)
@@ -322,6 +343,7 @@ func set_settings(open: bool) -> void:
 			_settings_panel.z_index = 100
 	if _settings_tab:
 		_settings_tab.text = "◂ 设置" if open else "设置 ▸"
+	_sync_mouse_mode()
 
 func _on_settings_tab_pressed() -> void:
 	set_settings(not _settings_open)
@@ -408,7 +430,7 @@ func open_chat() -> void:
 	_chat_input.text = ""
 	_chat_input.grab_focus()
 	# 释放鼠标, 让用户能看到输入内容并点击发送按钮
-	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	_sync_mouse_mode()
 
 ## 关闭聊天输入: 隐藏输入栏, 重新捕获鼠标恢复游戏
 func close_chat() -> void:
@@ -422,7 +444,7 @@ func close_chat() -> void:
 		_chat_input_bar.visible = false
 	session["chatOpen"] = false
 	# 重新捕获鼠标, 恢复游戏视角
-	Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+	_sync_mouse_mode()
 
 func _my_id() -> String:
 	var state := _state
