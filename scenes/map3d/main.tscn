@@ -1,7 +1,7 @@
 [gd_scene format=3 uid="uid://8vwh3ecg5iso"]
 
 [ext_resource type="Script" uid="uid://p3n1ei6b30ry" path="res://scripts/map3d/game_main.gd" id="1_main"]
-[ext_resource type="PackedScene" path="res://scenes/map3d/hud/hud.tscn" id="2_hud"]
+[ext_resource type="PackedScene" uid="uid://c3ho8dyd4d6jj" path="res://scenes/map3d/hud/hud.tscn" id="2_hud"]
 [ext_resource type="Script" uid="uid://bhubaukm2lnk3" path="res://scripts/map3d/scene_builder.gd" id="3_builder"]
 
 [node name="Main" type="Node3D" unique_id=1676566208]

@@ -63,10 +63,10 @@ func compute_move(forward: Vector3, strafe: Vector3) -> Dictionary:
 	var mx := 0.0
 	var mz := 0.0
 	if not _is_typing_in_text_input():
-		if Input.is_key_pressed(KEY_W):
+		if Input.is_key_pressed(KEY_S):
 			mx += forward.x
 			mz += forward.z
-		if Input.is_key_pressed(KEY_S):
+		if Input.is_key_pressed(KEY_W):
 			mx -= forward.x
 			mz -= forward.z
 		if Input.is_key_pressed(KEY_A):
