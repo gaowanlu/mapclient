@@ -1,12 +1,12 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene format=3 uid="uid://cxn6oeymhxi25"]
 
-[node name="StatsBar" type="Control"]
+[node name="StatsBar" type="Control" unique_id=1655024327]
 layout_mode = 3
-anchors_preset = 2
-anchor_top = 1.0
-anchor_bottom = 1.0
+anchors_preset = 3
 anchor_left = 1.0
+anchor_top = 1.0
 anchor_right = 1.0
+anchor_bottom = 1.0
 offset_left = -200.0
 offset_top = -60.0
 offset_right = -16.0
@@ -15,14 +15,16 @@ grow_horizontal = 0
 grow_vertical = 0
 mouse_filter = 2
 
-[node name="BG" type="ColorRect" parent="."]
+[node name="BG" type="ColorRect" parent="." unique_id=62528797]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
 color = Color(0.027451, 0.039216, 0.070588, 0.6)
 
-[node name="HBox" type="HBoxContainer" parent="."]
+[node name="HBox" type="HBoxContainer" parent="." unique_id=1741940618]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
@@ -31,51 +33,53 @@ offset_left = 16.0
 offset_top = 11.0
 offset_right = -16.0
 offset_bottom = -11.0
+grow_horizontal = 2
+grow_vertical = 2
 theme_override_constants/separation = 18
 
-[node name="StatKills" type="VBoxContainer" parent="HBox"]
+[node name="StatKills" type="VBoxContainer" parent="HBox" unique_id=1579088405]
 layout_mode = 2
 theme_override_constants/separation = 4
 
-[node name="LblKills" type="Label" parent="HBox/StatKills"]
+[node name="LblKills" type="Label" parent="HBox/StatKills" unique_id=1011428624]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.560784, 0.65098, 0.784314, 1)
 theme_override_font_sizes/font_size = 8
 text = "KILLS"
 
-[node name="ValKills" type="Label" parent="HBox/StatKills"]
+[node name="ValKills" type="Label" parent="HBox/StatKills" unique_id=1034441500]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.917647, 0.94902, 1, 1)
 theme_override_font_sizes/font_size = 15
 text = "0"
 
-[node name="StatDeaths" type="VBoxContainer" parent="HBox"]
+[node name="StatDeaths" type="VBoxContainer" parent="HBox" unique_id=1404454764]
 layout_mode = 2
 theme_override_constants/separation = 4
 
-[node name="LblDeaths" type="Label" parent="HBox/StatDeaths"]
+[node name="LblDeaths" type="Label" parent="HBox/StatDeaths" unique_id=377334645]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.560784, 0.65098, 0.784314, 1)
 theme_override_font_sizes/font_size = 8
 text = "DIES"
 
-[node name="ValDeaths" type="Label" parent="HBox/StatDeaths"]
+[node name="ValDeaths" type="Label" parent="HBox/StatDeaths" unique_id=219897516]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.917647, 0.94902, 1, 1)
 theme_override_font_sizes/font_size = 15
 text = "0"
 
-[node name="StatOnline" type="VBoxContainer" parent="HBox"]
+[node name="StatOnline" type="VBoxContainer" parent="HBox" unique_id=1258090632]
 layout_mode = 2
 theme_override_constants/separation = 4
 
-[node name="LblOnline" type="Label" parent="HBox/StatOnline"]
+[node name="LblOnline" type="Label" parent="HBox/StatOnline" unique_id=767844316]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.560784, 0.65098, 0.784314, 1)
 theme_override_font_sizes/font_size = 8
 text = "ON-LINE"
 
-[node name="ValOnline" type="Label" parent="HBox/StatOnline"]
+[node name="ValOnline" type="Label" parent="HBox/StatOnline" unique_id=787537986]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.917647, 0.94902, 1, 1)
 theme_override_font_sizes/font_size = 15

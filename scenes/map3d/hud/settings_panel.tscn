@@ -1,23 +1,24 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene format=3 uid="uid://i7jofvy0w3fj"]
 
-[node name="SettingsPanel" type="Control"]
+[node name="SettingsPanel" type="Control" unique_id=1476150282]
+visible = false
 layout_mode = 3
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-visible = false
-mouse_filter = 0
 
-[node name="Bg" type="ColorRect" parent="."]
+[node name="Bg" type="ColorRect" parent="." unique_id=750933813]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
 color = Color(0.0352941, 0.054902, 0.101961, 1)
 
-[node name="VBox" type="VBoxContainer" parent="."]
+[node name="VBox" type="VBoxContainer" parent="." unique_id=460742420]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
@@ -26,42 +27,44 @@ offset_left = 32.0
 offset_top = 18.0
 offset_right = -32.0
 offset_bottom = -18.0
+grow_horizontal = 2
+grow_vertical = 2
 theme_override_constants/separation = 12
 
-[node name="Head" type="HBoxContainer" parent="VBox"]
+[node name="Head" type="HBoxContainer" parent="VBox" unique_id=1791369596]
 layout_mode = 2
 theme_override_constants/separation = 10
 
-[node name="Title" type="Label" parent="VBox/Head"]
+[node name="Title" type="Label" parent="VBox/Head" unique_id=920142117]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.435294, 0.913725, 0.690196, 1)
 theme_override_font_sizes/font_size = 14
 text = "游戏设置"
 
-[node name="Spacer" type="Control" parent="VBox/Head"]
+[node name="Spacer" type="Control" parent="VBox/Head" unique_id=486875449]
 layout_mode = 2
 size_flags_horizontal = 3
 
-[node name="BtnBack" type="Button" parent="VBox/Head"]
+[node name="BtnBack" type="Button" parent="VBox/Head" unique_id=25952130]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.560784, 0.65098, 0.784314, 1)
 theme_override_font_sizes/font_size = 11
 text = "‹ 返回游戏"
 
-[node name="HSep" type="HSeparator" parent="VBox"]
+[node name="HSep" type="HSeparator" parent="VBox" unique_id=550786302]
 layout_mode = 2
 
-[node name="MenuRow" type="HBoxContainer" parent="VBox"]
+[node name="MenuRow" type="HBoxContainer" parent="VBox" unique_id=181184701]
 layout_mode = 2
 theme_override_constants/separation = 8
 
-[node name="BtnHelp" type="Button" parent="VBox/MenuRow"]
+[node name="BtnHelp" type="Button" parent="VBox/MenuRow" unique_id=1236221829]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.560784, 0.65098, 0.784314, 1)
 theme_override_font_sizes/font_size = 11
 text = "操作帮助"
 
-[node name="Content" type="RichTextLabel" parent="VBox"]
+[node name="Content" type="RichTextLabel" parent="VBox" unique_id=441384443]
 layout_mode = 2
 size_flags_vertical = 3
 theme_override_font_sizes/normal_font_size = 11

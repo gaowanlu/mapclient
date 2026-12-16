@@ -1,25 +1,26 @@
-[gd_scene load_steps=3 format=3]
+[gd_scene format=3 uid="uid://pahaniqbgr1u"]
 
-[ext_resource type="Script" path="res://scripts/map3d/drift_meter_control.gd" id="1_drift"]
+[ext_resource type="Script" uid="uid://yck40g8575fp" path="res://scripts/map3d/drift_meter_control.gd" id="1_drift"]
 
-[node name="AuthorityPanel" type="Control"]
+[node name="AuthorityPanel" type="Control" unique_id=2054293698]
+visible = false
 layout_mode = 3
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-visible = false
-mouse_filter = 0
 
-[node name="Bg" type="ColorRect" parent="."]
+[node name="Bg" type="ColorRect" parent="." unique_id=1772752922]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
 color = Color(0.0352941, 0.054902, 0.101961, 1)
 
-[node name="VBox" type="VBoxContainer" parent="."]
+[node name="VBox" type="VBoxContainer" parent="." unique_id=2075190520]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
@@ -28,94 +29,96 @@ offset_left = 32.0
 offset_top = 18.0
 offset_right = -32.0
 offset_bottom = -18.0
+grow_horizontal = 2
+grow_vertical = 2
 theme_override_constants/separation = 12
 
-[node name="Head" type="HBoxContainer" parent="VBox"]
+[node name="Head" type="HBoxContainer" parent="VBox" unique_id=1923081348]
 layout_mode = 2
 theme_override_constants/separation = 10
 
-[node name="Title" type="Label" parent="VBox/Head"]
+[node name="Title" type="Label" parent="VBox/Head" unique_id=1743455323]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.435294, 0.913725, 0.690196, 1)
 theme_override_font_sizes/font_size = 14
 text = "SERVER AUTHORITY · 漂移监控"
 
-[node name="Spacer" type="Control" parent="VBox/Head"]
+[node name="Spacer" type="Control" parent="VBox/Head" unique_id=1728656184]
 layout_mode = 2
 size_flags_horizontal = 3
 
-[node name="BtnBack" type="Button" parent="VBox/Head"]
+[node name="BtnBack" type="Button" parent="VBox/Head" unique_id=1876235528]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.560784, 0.65098, 0.784314, 1)
 theme_override_font_sizes/font_size = 11
 text = "‹ 返回游戏"
 
-[node name="HSep" type="HSeparator" parent="VBox"]
+[node name="HSep" type="HSeparator" parent="VBox" unique_id=2030217998]
 layout_mode = 2
 
-[node name="DriftMeter" type="Control" parent="VBox"]
-layout_mode = 2
+[node name="DriftMeter" type="Control" parent="VBox" unique_id=106726573]
 custom_minimum_size = Vector2(0, 40)
+layout_mode = 2
 script = ExtResource("1_drift")
 
-[node name="DriftRow" type="HBoxContainer" parent="VBox"]
+[node name="DriftRow" type="HBoxContainer" parent="VBox" unique_id=1751980598]
 layout_mode = 2
 theme_override_constants/separation = 8
 
-[node name="DriftLbl" type="Label" parent="VBox/DriftRow"]
+[node name="DriftLbl" type="Label" parent="VBox/DriftRow" unique_id=1126952022]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.560784, 0.65098, 0.784314, 1)
 theme_override_font_sizes/font_size = 9
 text = "漂移"
 
-[node name="DriftVal" type="Label" parent="VBox/DriftRow"]
+[node name="DriftVal" type="Label" parent="VBox/DriftRow" unique_id=1731620210]
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_colors/font_color = Color(0.862745, 0.909804, 1, 1)
 theme_override_font_sizes/font_size = 15
 text = "—"
 
-[node name="Unit" type="Label" parent="VBox/DriftRow"]
+[node name="Unit" type="Label" parent="VBox/DriftRow" unique_id=918338377]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.560784, 0.65098, 0.784314, 1)
 theme_override_font_sizes/font_size = 9
 text = "u"
 
-[node name="CpSelfLocal" type="Label" parent="VBox"]
+[node name="CpSelfLocal" type="Label" parent="VBox" unique_id=1398998873]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.776471, 0.839216, 0.941176, 1)
 theme_override_font_sizes/font_size = 10
 text = "本机(预测): --"
 
-[node name="CpSelfServer" type="Label" parent="VBox"]
+[node name="CpSelfServer" type="Label" parent="VBox" unique_id=666200395]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.776471, 0.839216, 0.941176, 1)
 theme_override_font_sizes/font_size = 10
 text = "服务器: --"
 
-[node name="CpSelfId" type="Label" parent="VBox"]
+[node name="CpSelfId" type="Label" parent="VBox" unique_id=601016832]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.776471, 0.839216, 0.941176, 1)
 theme_override_font_sizes/font_size = 10
 text = "我的ID: --"
 
-[node name="ToggleOthers" type="Button" parent="VBox"]
+[node name="ToggleOthers" type="Button" parent="VBox" unique_id=1760953288]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.560784, 0.65098, 0.784314, 1)
 theme_override_font_sizes/font_size = 10
 text = "其他玩家 (0) ▾"
 
-[node name="OthersWrap" type="ScrollContainer" parent="VBox"]
+[node name="OthersWrap" type="ScrollContainer" parent="VBox" unique_id=1049650013]
 visible = false
-layout_mode = 2
 custom_minimum_size = Vector2(0, 150)
+layout_mode = 2
 
-[node name="CpOthers" type="VBoxContainer" parent="VBox/OthersWrap"]
+[node name="CpOthers" type="VBoxContainer" parent="VBox/OthersWrap" unique_id=144727458]
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 3
 
-[node name="CpEmpty" type="Label" parent="VBox/OthersWrap/CpOthers"]
+[node name="CpEmpty" type="Label" parent="VBox/OthersWrap/CpOthers" unique_id=1618333996]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.317647, 0.384314, 0.490196, 1)
 theme_override_font_sizes/font_size = 10

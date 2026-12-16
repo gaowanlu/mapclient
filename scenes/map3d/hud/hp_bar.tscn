@@ -1,6 +1,6 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene format=3 uid="uid://doq1cg5akvlv6"]
 
-[node name="HPBar" type="Control"]
+[node name="HPBar" type="Control" unique_id=553854818]
 layout_mode = 3
 anchors_preset = 2
 anchor_top = 1.0
@@ -12,32 +12,38 @@ offset_bottom = -16.0
 grow_vertical = 0
 mouse_filter = 2
 
-[node name="VBox" type="VBoxContainer" parent="."]
+[node name="VBox" type="VBoxContainer" parent="." unique_id=2015752892]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
 theme_override_constants/separation = 5
 
-[node name="Bar" type="Control" parent="VBox"]
-layout_mode = 2
+[node name="Bar" type="Control" parent="VBox" unique_id=2063978332]
 custom_minimum_size = Vector2(0, 12)
+layout_mode = 2
 
-[node name="BG" type="ColorRect" parent="VBox/Bar"]
+[node name="BG" type="ColorRect" parent="VBox/Bar" unique_id=493090783]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
 color = Color(0, 0, 0, 0.45)
 
-[node name="Fill" type="ColorRect" parent="VBox/Bar"]
+[node name="Fill" type="ColorRect" parent="VBox/Bar" unique_id=357866715]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
 color = Color(0.901961, 0.223529, 0.27451, 1)
 
-[node name="Text" type="Label" parent="VBox"]
+[node name="Text" type="Label" parent="VBox" unique_id=1045940078]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.560784, 0.65098, 0.784314, 1)
 theme_override_font_sizes/font_size = 10

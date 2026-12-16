@@ -1,6 +1,6 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene format=3 uid="uid://b7f74nf4vmiqt"]
 
-[node name="Killfeed" type="Control"]
+[node name="Killfeed" type="Control" unique_id=1126105332]
 layout_mode = 3
 anchors_preset = 1
 anchor_left = 1.0
@@ -9,11 +9,14 @@ offset_left = -304.0
 offset_top = 56.0
 offset_right = -14.0
 offset_bottom = 400.0
+grow_horizontal = 0
 mouse_filter = 2
 
-[node name="VBox" type="VBoxContainer" parent="."]
+[node name="VBox" type="VBoxContainer" parent="." unique_id=1468069957]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
 theme_override_constants/separation = 5

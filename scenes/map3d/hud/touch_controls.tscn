@@ -1,18 +1,18 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene format=3 uid="uid://biejhfkxyx3om"]
 
-[node name="TouchControls" type="Control"]
+[node name="TouchControls" type="Control" unique_id=1305581672]
 layout_mode = 3
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
 mouse_filter = 2
 
-[node name="JoyBase" type="Control" parent="."]
+[node name="JoyBase" type="Control" parent="." unique_id=1161260055]
 layout_mode = 1
-anchors_preset = 7
-anchor_left = 0.0
+anchors_preset = 2
 anchor_top = 1.0
-anchor_right = 0.0
 anchor_bottom = 1.0
 offset_left = 80.0
 offset_top = -200.0
@@ -21,14 +21,16 @@ offset_bottom = -72.0
 grow_horizontal = 2
 grow_vertical = 0
 
-[node name="BG" type="ColorRect" parent="JoyBase"]
+[node name="BG" type="ColorRect" parent="JoyBase" unique_id=1570208302]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
 color = Color(0.235, 0.235, 0.235, 0.3)
 
-[node name="Knob" type="ColorRect" parent="JoyBase"]
+[node name="Knob" type="ColorRect" parent="JoyBase" unique_id=1321507935]
 layout_mode = 1
 anchors_preset = 8
 anchor_left = 0.5
@@ -39,18 +41,22 @@ offset_left = -26.0
 offset_top = -26.0
 offset_right = 26.0
 offset_bottom = 26.0
+grow_horizontal = 2
+grow_vertical = 2
 color = Color(0.776, 0.839, 0.941, 0.8)
 
-[node name="LookArea" type="Control" parent="."]
+[node name="LookArea" type="Control" parent="." unique_id=1562659837]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
 mouse_filter = 2
 
-[node name="FireButton" type="Button" parent="."]
+[node name="FireButton" type="Button" parent="." unique_id=383352302]
 layout_mode = 1
-anchors_preset = 8
+anchors_preset = 3
 anchor_left = 1.0
 anchor_top = 1.0
 anchor_right = 1.0
@@ -63,9 +69,9 @@ grow_horizontal = 0
 grow_vertical = 0
 text = "FIRE"
 
-[node name="JumpButton" type="Button" parent="."]
+[node name="JumpButton" type="Button" parent="." unique_id=1167212425]
 layout_mode = 1
-anchors_preset = 8
+anchors_preset = 3
 anchor_left = 1.0
 anchor_top = 1.0
 anchor_right = 1.0
@@ -78,9 +84,9 @@ grow_horizontal = 0
 grow_vertical = 0
 text = "JUMP"
 
-[node name="CrouchButton" type="Button" parent="."]
+[node name="CrouchButton" type="Button" parent="." unique_id=693957861]
 layout_mode = 1
-anchors_preset = 8
+anchors_preset = 3
 anchor_left = 1.0
 anchor_top = 1.0
 anchor_right = 1.0
@@ -93,9 +99,9 @@ grow_horizontal = 0
 grow_vertical = 0
 text = "CROUCH"
 
-[node name="BedButton" type="Button" parent="."]
+[node name="BedButton" type="Button" parent="." unique_id=791120843]
 layout_mode = 1
-anchors_preset = 8
+anchors_preset = 3
 anchor_left = 1.0
 anchor_top = 1.0
 anchor_right = 1.0

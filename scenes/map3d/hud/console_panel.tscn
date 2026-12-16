@@ -1,22 +1,23 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene format=3 uid="uid://dek54rxsmciht"]
 
-[node name="ConsolePanel" type="Control"]
+[node name="ConsolePanel" type="Control" unique_id=2081289016]
 layout_mode = 3
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-mouse_filter = 0
 
-[node name="Bg" type="ColorRect" parent="."]
+[node name="Bg" type="ColorRect" parent="." unique_id=485608372]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
 color = Color(0.0352941, 0.054902, 0.101961, 1)
 
-[node name="Scroll" type="ScrollContainer" parent="."]
+[node name="Scroll" type="ScrollContainer" parent="." unique_id=992667990]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
@@ -25,145 +26,147 @@ offset_left = 32.0
 offset_top = 18.0
 offset_right = -32.0
 offset_bottom = -18.0
+grow_horizontal = 2
+grow_vertical = 2
 
-[node name="VBox" type="VBoxContainer" parent="Scroll"]
+[node name="VBox" type="VBoxContainer" parent="Scroll" unique_id=1505310742]
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
 theme_override_constants/separation = 12
 
-[node name="Header" type="HBoxContainer" parent="Scroll/VBox"]
+[node name="Header" type="HBoxContainer" parent="Scroll/VBox" unique_id=87960213]
 layout_mode = 2
 theme_override_constants/separation = 10
 
-[node name="Title" type="Label" parent="Scroll/VBox/Header"]
+[node name="Title" type="Label" parent="Scroll/VBox/Header" unique_id=1605771581]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.435294, 0.913725, 0.690196, 1)
 theme_override_font_sizes/font_size = 14
 text = "AVANT MAPSVR · 控制台"
 
-[node name="Spacer" type="Control" parent="Scroll/VBox/Header"]
+[node name="Spacer" type="Control" parent="Scroll/VBox/Header" unique_id=2078559988]
 layout_mode = 2
 size_flags_horizontal = 3
 
-[node name="BtnBack" type="Button" parent="Scroll/VBox/Header"]
+[node name="BtnBack" type="Button" parent="Scroll/VBox/Header" unique_id=1021189422]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.560784, 0.65098, 0.784314, 1)
 theme_override_font_sizes/font_size = 11
 text = "‹ 返回游戏"
 
-[node name="HSep" type="HSeparator" parent="Scroll/VBox"]
+[node name="HSep" type="HSeparator" parent="Scroll/VBox" unique_id=208077596]
 layout_mode = 2
 
-[node name="FieldUrl" type="VBoxContainer" parent="Scroll/VBox"]
+[node name="FieldUrl" type="VBoxContainer" parent="Scroll/VBox" unique_id=302938932]
 layout_mode = 2
 theme_override_constants/separation = 5
 
-[node name="FlblUrl" type="Label" parent="Scroll/VBox/FieldUrl"]
+[node name="FlblUrl" type="Label" parent="Scroll/VBox/FieldUrl" unique_id=469125224]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.560784, 0.65098, 0.784314, 1)
 theme_override_font_sizes/font_size = 9
 text = "WebSocket 地址"
 
-[node name="FeditUrl" type="LineEdit" parent="Scroll/VBox/FieldUrl"]
-layout_mode = 2
+[node name="FeditUrl" type="LineEdit" parent="Scroll/VBox/FieldUrl" unique_id=656565251]
 custom_minimum_size = Vector2(0, 33)
+layout_mode = 2
 text = "wss://mfavant.duckdns.org:20026"
 placeholder_text = "例如: wss://example.com:8080"
 
-[node name="FieldRow" type="HBoxContainer" parent="Scroll/VBox"]
+[node name="FieldRow" type="HBoxContainer" parent="Scroll/VBox" unique_id=1825495456]
 layout_mode = 2
 theme_override_constants/separation = 8
 
-[node name="FieldUserId" type="VBoxContainer" parent="Scroll/VBox/FieldRow"]
+[node name="FieldUserId" type="VBoxContainer" parent="Scroll/VBox/FieldRow" unique_id=2091780494]
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 5
 
-[node name="FlblUserId" type="Label" parent="Scroll/VBox/FieldRow/FieldUserId"]
+[node name="FlblUserId" type="Label" parent="Scroll/VBox/FieldRow/FieldUserId" unique_id=57849620]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.560784, 0.65098, 0.784314, 1)
 theme_override_font_sizes/font_size = 9
 text = "userId"
 
-[node name="FeditUserId" type="LineEdit" parent="Scroll/VBox/FieldRow/FieldUserId"]
-layout_mode = 2
+[node name="FeditUserId" type="LineEdit" parent="Scroll/VBox/FieldRow/FieldUserId" unique_id=2084754111]
 custom_minimum_size = Vector2(0, 33)
+layout_mode = 2
 text = "1"
 
-[node name="FieldPassword" type="VBoxContainer" parent="Scroll/VBox/FieldRow"]
+[node name="FieldPassword" type="VBoxContainer" parent="Scroll/VBox/FieldRow" unique_id=225072919]
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 5
 
-[node name="FlblPassword" type="Label" parent="Scroll/VBox/FieldRow/FieldPassword"]
+[node name="FlblPassword" type="Label" parent="Scroll/VBox/FieldRow/FieldPassword" unique_id=1449303750]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.560784, 0.65098, 0.784314, 1)
 theme_override_font_sizes/font_size = 9
 text = "password"
 
-[node name="FeditPassword" type="LineEdit" parent="Scroll/VBox/FieldRow/FieldPassword"]
-layout_mode = 2
+[node name="FeditPassword" type="LineEdit" parent="Scroll/VBox/FieldRow/FieldPassword" unique_id=303783583]
 custom_minimum_size = Vector2(0, 33)
-secret = true
+layout_mode = 2
 text = "1"
+secret = true
 
-[node name="FieldVersion" type="VBoxContainer" parent="Scroll/VBox"]
+[node name="FieldVersion" type="VBoxContainer" parent="Scroll/VBox" unique_id=1420914753]
 layout_mode = 2
 theme_override_constants/separation = 5
 
-[node name="FlblVersion" type="Label" parent="Scroll/VBox/FieldVersion"]
+[node name="FlblVersion" type="Label" parent="Scroll/VBox/FieldVersion" unique_id=763139448]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.560784, 0.65098, 0.784314, 1)
 theme_override_font_sizes/font_size = 9
 text = "客户端版本"
 
-[node name="FeditVersion" type="LineEdit" parent="Scroll/VBox/FieldVersion"]
-layout_mode = 2
+[node name="FeditVersion" type="LineEdit" parent="Scroll/VBox/FieldVersion" unique_id=1158611322]
 custom_minimum_size = Vector2(0, 33)
+layout_mode = 2
 text = "1.0.0"
 
-[node name="FieldMapId" type="VBoxContainer" parent="Scroll/VBox"]
+[node name="FieldMapId" type="VBoxContainer" parent="Scroll/VBox" unique_id=1506205343]
 layout_mode = 2
 theme_override_constants/separation = 5
 
-[node name="FlblMapId" type="Label" parent="Scroll/VBox/FieldMapId"]
+[node name="FlblMapId" type="Label" parent="Scroll/VBox/FieldMapId" unique_id=51863346]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.560784, 0.65098, 0.784314, 1)
 theme_override_font_sizes/font_size = 9
 text = "地图 ID"
 
-[node name="FeditMapId" type="LineEdit" parent="Scroll/VBox/FieldMapId"]
-layout_mode = 2
+[node name="FeditMapId" type="LineEdit" parent="Scroll/VBox/FieldMapId" unique_id=1339194714]
 custom_minimum_size = Vector2(0, 33)
+layout_mode = 2
 text = "4"
 placeholder_text = "地图 ID (整数)"
 
-[node name="Actions" type="GridContainer" parent="Scroll/VBox"]
+[node name="Actions" type="GridContainer" parent="Scroll/VBox" unique_id=993354316]
 layout_mode = 2
-columns = 2
 theme_override_constants/h_separation = 8
 theme_override_constants/v_separation = 8
+columns = 2
 
-[node name="BtnConnect" type="Button" parent="Scroll/VBox/Actions"]
+[node name="BtnConnect" type="Button" parent="Scroll/VBox/Actions" unique_id=509424279]
 layout_mode = 2
 text = "连接"
 
-[node name="BtnLogin" type="Button" parent="Scroll/VBox/Actions"]
+[node name="BtnLogin" type="Button" parent="Scroll/VBox/Actions" unique_id=292019238]
 layout_mode = 2
 text = "登录"
 
-[node name="BtnEnter" type="Button" parent="Scroll/VBox/Actions"]
-layout_mode = 2
+[node name="BtnEnter" type="Button" parent="Scroll/VBox/Actions" unique_id=1523008687]
 modulate = Color(0.435294, 0.913725, 0.690196, 1)
+layout_mode = 2
 text = "进入3D地图"
 
-[node name="BtnCreateUser" type="Button" parent="Scroll/VBox/Actions"]
-layout_mode = 2
+[node name="BtnCreateUser" type="Button" parent="Scroll/VBox/Actions" unique_id=1730148053]
 modulate = Color(0.560784, 0.65098, 0.784314, 1)
+layout_mode = 2
 text = "注册账号"
 
-[node name="LogEdit" type="RichTextLabel" parent="Scroll/VBox"]
+[node name="LogEdit" type="RichTextLabel" parent="Scroll/VBox" unique_id=699895161]
 layout_mode = 2
 size_flags_vertical = 3
 theme_override_font_sizes/normal_font_size = 11

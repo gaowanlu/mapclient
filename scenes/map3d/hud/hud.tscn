@@ -1,21 +1,21 @@
-[gd_scene load_steps=14 format=3]
+[gd_scene format=3 uid="uid://c3ho8dyd4d6jj"]
 
-[ext_resource type="Script" path="res://scripts/map3d/ui_manager.gd" id="1_ui"]
+[ext_resource type="Script" uid="uid://f6y60yemqhft" path="res://scripts/map3d/ui_manager.gd" id="1_ui"]
 [ext_resource type="PackedScene" path="res://scenes/map3d/hud/telemetry_bar.tscn" id="2_telemetry"]
-[ext_resource type="PackedScene" path="res://scenes/map3d/hud/console_panel.tscn" id="3_console"]
-[ext_resource type="PackedScene" path="res://scenes/map3d/hud/chat_panel.tscn" id="4_chat"]
-[ext_resource type="PackedScene" path="res://scenes/map3d/hud/authority_panel.tscn" id="5_authority"]
-[ext_resource type="PackedScene" path="res://scenes/map3d/hud/hp_bar.tscn" id="6_hp"]
+[ext_resource type="PackedScene" uid="uid://dek54rxsmciht" path="res://scenes/map3d/hud/console_panel.tscn" id="3_console"]
+[ext_resource type="PackedScene" uid="uid://c8rc4f1fxt26h" path="res://scenes/map3d/hud/chat_panel.tscn" id="4_chat"]
+[ext_resource type="PackedScene" uid="uid://pahaniqbgr1u" path="res://scenes/map3d/hud/authority_panel.tscn" id="5_authority"]
+[ext_resource type="PackedScene" uid="uid://doq1cg5akvlv6" path="res://scenes/map3d/hud/hp_bar.tscn" id="6_hp"]
 [ext_resource type="PackedScene" path="res://scenes/map3d/hud/killfeed.tscn" id="7_killfeed"]
 [ext_resource type="PackedScene" path="res://scenes/map3d/hud/stats_bar.tscn" id="8_stats"]
 [ext_resource type="PackedScene" path="res://scenes/map3d/hud/minimap.tscn" id="9_minimap"]
-[ext_resource type="PackedScene" path="res://scenes/map3d/hud/damage_flash.tscn" id="10_damage"]
-[ext_resource type="PackedScene" path="res://scenes/map3d/hud/bed_prompt.tscn" id="11_bed"]
+[ext_resource type="PackedScene" uid="uid://emllej1l3lsq" path="res://scenes/map3d/hud/damage_flash.tscn" id="10_damage"]
+[ext_resource type="PackedScene" uid="uid://exfb826n6a4v" path="res://scenes/map3d/hud/bed_prompt.tscn" id="11_bed"]
 [ext_resource type="PackedScene" path="res://scenes/map3d/hud/settings_panel.tscn" id="12_settings"]
-[ext_resource type="PackedScene" path="res://scenes/map3d/hud/crosshair.tscn" id="13_crosshair"]
+[ext_resource type="PackedScene" uid="uid://cocfb5rlhxesi" path="res://scenes/map3d/hud/crosshair.tscn" id="13_crosshair"]
 [ext_resource type="PackedScene" path="res://scenes/map3d/hud/touch_controls.tscn" id="14_touch"]
 
-[node name="Hud" type="Control"]
+[node name="Hud" type="Control" unique_id=900490206]
 layout_mode = 3
 anchors_preset = 15
 anchor_right = 1.0
@@ -25,28 +25,45 @@ grow_vertical = 2
 mouse_filter = 2
 script = ExtResource("1_ui")
 
-[node name="TelemetryBar" parent="." instance=ExtResource("2_telemetry")]
+[node name="TelemetryBar" parent="." unique_id=50536740 instance=ExtResource("2_telemetry")]
+layout_mode = 1
 
-[node name="ConsolePanel" parent="." instance=ExtResource("3_console")]
+[node name="ConsolePanel" parent="." unique_id=1104525183 instance=ExtResource("3_console")]
+layout_mode = 1
 
-[node name="ChatPanel" parent="." instance=ExtResource("4_chat")]
+[node name="ChatPanel" parent="." unique_id=2300079 instance=ExtResource("4_chat")]
+layout_mode = 1
 
-[node name="AuthorityPanel" parent="." instance=ExtResource("5_authority")]
+[node name="AuthorityPanel" parent="." unique_id=1999692069 instance=ExtResource("5_authority")]
+layout_mode = 1
 
-[node name="HPBar" parent="." instance=ExtResource("6_hp")]
+[node name="HPBar" parent="." unique_id=113195428 instance=ExtResource("6_hp")]
+layout_mode = 1
 
-[node name="Killfeed" parent="." instance=ExtResource("7_killfeed")]
+[node name="Killfeed" parent="." unique_id=288622651 instance=ExtResource("7_killfeed")]
+layout_mode = 1
+grow_horizontal = 0
 
-[node name="StatsBar" parent="." instance=ExtResource("8_stats")]
+[node name="StatsBar" parent="." unique_id=1885585344 instance=ExtResource("8_stats")]
+layout_mode = 1
+anchors_preset = 3
 
-[node name="Minimap" parent="." instance=ExtResource("9_minimap")]
+[node name="Minimap" parent="." unique_id=694175982 instance=ExtResource("9_minimap")]
+layout_mode = 0
 
-[node name="DamageFlash" parent="." instance=ExtResource("10_damage")]
+[node name="DamageFlash" parent="." unique_id=186040041 instance=ExtResource("10_damage")]
+layout_mode = 1
 
-[node name="BedPrompt" parent="." instance=ExtResource("11_bed")]
+[node name="BedPrompt" parent="." unique_id=1693221381 instance=ExtResource("11_bed")]
+layout_mode = 1
 
-[node name="SettingsPanel" parent="." instance=ExtResource("12_settings")]
+[node name="SettingsPanel" parent="." unique_id=356481403 instance=ExtResource("12_settings")]
+layout_mode = 1
 
-[node name="Crosshair" parent="." instance=ExtResource("13_crosshair")]
+[node name="Crosshair" parent="." unique_id=305478353 instance=ExtResource("13_crosshair")]
+layout_mode = 1
 
-[node name="TouchControls" parent="." instance=ExtResource("14_touch")]
+[node name="TouchControls" parent="." unique_id=1537416331 instance=ExtResource("14_touch")]
+layout_mode = 1
+grow_horizontal = 2
+grow_vertical = 2
