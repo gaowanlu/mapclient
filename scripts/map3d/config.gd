@@ -11,6 +11,24 @@ const TELEPORT_SNAP_DIST_SQ := 25 ## 位置突变检测阈值 (平方, 世界单
 const EYE_HEIGHT := 2.0       ## 视点高度
 const PLAYER_RADIUS := 0.6    ## 玩家碰撞半径
 
+# ---- 移动手感 (商业级平滑) ----
+const MOVE_GROUND_ACCEL := 14.0  ## 地面加速度 (1/秒): 速度向目标值指数收敛的速率
+const MOVE_AIR_ACCEL := 5.0     ## 空中加速度 (1/秒): 空中控制更弱, 保留地面积累的动量
+const MOVE_GROUND_FRICTION := 12.0 ## 地面摩擦 (1/秒): 松键后速度衰减的速率
+const MOVE_AIR_FRICTION := 1.5    ## 空中摩擦 (1/秒): 空中几乎无摩擦, 保留动量
+const CAM_POS_SMOOTH := 22.0   ## 相机位置平滑 (1/秒): 越大越紧跟, 越小越拖尾
+const CAM_ROT_SMOOTH := 30.0   ## 相机角度平滑 (1/秒)
+const HEADBOB_FREQ := 9.0     ## 头部晃动频率 (Hz, 随移动速度缩放)
+const HEADBOB_AMP := 0.045    ## 头部晃动幅度 (世界单位)
+const STRAFE_TILT := 0.030    ##  strafe 倾斜角 (弧度, 随横移速度缩放)
+const LAND_IMPACT := 0.12     ## 落地镜头下沉 (世界单位)
+const LAND_IMPACT_DECAY := 10.0 ## 落地冲击恢复 (1/秒)
+const SPEED_FOV := 6.0         ## 速度 FOV 加成 (度, 满速时)
+
+# ---- 网络移动平滑 ----
+const CORRECTION_BLEND := 12.0  ## 服务器校正混合 (1/秒): 误差 < 阈值时平滑逼近的速率
+const REMOTE_INTERP_DELAY := 0.100 ## 远端玩家固定插值延迟 (秒): 渲染"过去"的快照
+
 # ---- 地图 ----
 const MAP_DATA_SCALE := 1000   ## 服务器坐标缩放: 本地单位×1000
 const MAP_EXTENT := 60       ## 小地图半宽 (世界单位)

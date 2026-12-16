@@ -1,8 +1,15 @@
 extends Node
 # player_controller.gd — 玩家移动/碰撞/相机/床交互
+#
+# 移动管线 (商业级平滑):
+#   1. 本地移动: 速度模型 (加速度/摩擦曲线), 相机位置/角度经指数平滑, 附加头部晃动/
+#       strafe 倾斜/落地冲击/速度 FOV — 消除"按键即满速、松键即归零"的二值手感。
+#   2. 服务器校正: 误差 < 阈值时限时平滑逼近 (而非每帧永久拉扯), 误差过大 (重生/传送) 直接瞬移。
+#   3. 远端玩家: 快照缓冲 + 固定延迟插值 (snapshot interpolation), 丢包时有限外推。
 
 const Config = preload("res://scripts/map3d/config.gd")
 const ProtoCmdScript = preload("res://scripts/proto_res/proto_cmd.gd")
+const Motion = preload("res://scripts/map3d/motion.gd")
 
 var _scene: Node3D
 var _state: Node
@@ -11,6 +18,21 @@ var _scene_builder: Node
 var _ui: Node
 var _world_builder: Node
 var _input_timer: Timer
+
+# ---- 本地移动状态 (速度模型) ----
+var _vel := Vector3.ZERO          ## 当前水平速度 (世界单位/秒)
+var _on_ground := true
+var _cam_pos := Vector3.ZERO     ## 平滑后的相机位置
+var _cam_pos_set := false       ## 首帧是否已初始化相机位置 (避免从原点飞入)
+var _cam_roll := 0.0            ## 平滑后的相机横滚角 (strafe 倾斜)
+var _bob_phase := 0.0           ## 头部晃动相位
+var _land_impact := 0.0         ## 当前落地冲击下沉量
+var _fov_base := 78.0           ## 基础 FOV (首帧从相机读取)
+var _fov_base_set := false
+var _fov_extra := 0.0           ## 速度附加 FOV (平滑值)
+
+# ---- 远端玩家快照缓冲 (userId -> SnapshotBuffer) ----
+var _remote_buffers: Dictionary = {}
 
 func init(scene: Node3D, state: Node, net: Node, scene_builder: Node, ui: Node, world_builder: Node = null) -> void:
 	_scene = scene
@@ -94,9 +116,10 @@ func try_jump() -> void:
 	var vel_y = _state.store.get("velY", {"v": 0.0})
 	if typeof(vel_y) != TYPE_DICTIONARY:
 		vel_y = {"v": 0.0}
-	if _state.session.get("onGround", false):
+	if _on_ground:
 		vel_y.v = Config.JUMP_SPEED
 		_state.session["onGround"] = false
+		_on_ground = false
 	_state.store["velY"] = vel_y
 
 func nearest_free_bed() -> String:
@@ -147,17 +170,41 @@ func _process(delta: float) -> void:
 			camera.rotation = Vector3(-0.35, yaw, 0)
 		return
 
+	_integrate_movement(delta)
+	_update_camera(delta)
+	_update_player_models_delta(delta)
+
+## 本地移动积分: 速度模型 (加速度/摩擦) → 碰撞解析 → 重力/落地。
+## 地面: 速度向目标速度指数收敛 (加速度曲线); 空中: 更弱的控制, 保留动量。
+## 松键后速度按摩擦曲线衰减, 消除" instant on/off"的二值手感。
+func _integrate_movement(delta: float) -> void:
 	var yaw: float = _state.session.get("yaw", 0.0)
 	var pitch: float = _state.session.get("pitch", 0.0)
 	var _f = Vector3(sin(yaw), 0, cos(yaw))
 	var _r = Vector3(cos(yaw), 0, -sin(yaw))
 	var mv = compute_move(_f, _r)
-	var s = mv.mag * Config.MOVE_SPEED * delta
+
+	# 目标速度 (wish velocity): 方向 × 满速 × 输入幅度; 无输入时为零
+	var mv_dx: float = mv.dx
+	var mv_dz: float = mv.dz
+	var mv_mag: float = mv.mag
+	var wish := Vector3(mv_dx, 0, mv_dz) * (Config.MOVE_SPEED * mv_mag)
+	var has_input := wish.length_squared() > 0.001
+
+	# 速度模型: 有输入时向目标速度收敛 (加速度), 无输入时衰减到 0 (摩擦)。
+	# 地面/空中使用不同速率: 空中控制更弱, 保留地面积累的动量 (Quake 式 air control)。
+	var rate: float
+	if _on_ground:
+		rate = Config.MOVE_GROUND_ACCEL if has_input else Config.MOVE_GROUND_FRICTION
+	else:
+		rate = Config.MOVE_AIR_ACCEL if has_input else Config.MOVE_AIR_FRICTION
+	_vel.x = Motion.smooth(_vel.x, wish.x, rate, delta)
+	_vel.z = Motion.smooth(_vel.z, wish.z, rate, delta)
 
 	# 移动 + 最小穿透碰撞解析: 贴墙滑动、不可穿墙
 	var local_pos = _state.store.get("localPos", Vector3.ZERO)
-	local_pos.x += mv.dx * s
-	local_pos.z += mv.dz * s
+	local_pos.x += _vel.x * delta
+	local_pos.z += _vel.z * delta
 	local_pos = _collide(local_pos)
 
 	var vel_y = _state.store.get("velY", {"v": 0.0})
@@ -169,19 +216,24 @@ func _process(delta: float) -> void:
 
 	var ground_y: float = _state.session.get("GROUND_Y", Config.GROUND_Y_DEFAULT)
 	if local_pos.y <= ground_y:
+		# 落地冲击: 仅在从空中落下时触发
+		if not _on_ground and vel_y.v < -2.0:
+			_land_impact = min(1.0, -vel_y.v / Config.JUMP_SPEED) * Config.LAND_IMPACT
 		local_pos.y = ground_y
 		vel_y.v = 0.0
+		_on_ground = true
 		_state.session["onGround"] = true
+	else:
+		_on_ground = false
+		_state.session["onGround"] = false
 
-	# 服务器权威校正: 偏差过大(重生/传送)直接瞬移, 否则限制单次幅度平滑逼近
+	# 服务器权威校正: 误差过大 (重生/传送) 直接瞬移; 否则限时平滑逼近 (而非每帧永久拉扯)
 	var server_pos = _state.store.get("serverPos", Vector3.ZERO)
 	local_pos = _server_authority_move(local_pos, server_pos, delta)
 	_state.store["localPos"] = local_pos
 
-	_update_camera()
-	_update_player_models_delta(delta)
-
-## 服务器权威校正: 偏差 >5 单位直接瞬移, 否则单帧 2 单位的平滑逼近
+## 服务器权威校正: 偏差 > CORRECTION_SNAP 直接瞬移 (重生/传送),
+## 否则以 CORRECTION_BLEND 速率平滑逼近 — 误差小时几乎无感, 误差大时快速收敛。
 func _server_authority_move(local_pos: Vector3, server_pos: Vector3, delta: float) -> Vector3:
 	var dx = server_pos.x - local_pos.x
 	var dz = server_pos.z - local_pos.z
@@ -190,11 +242,12 @@ func _server_authority_move(local_pos: Vector3, server_pos: Vector3, delta: floa
 	if dist_sq > Config.TELEPORT_SNAP_DIST_SQ:
 		# 重生/传送: 直接落到服务器权威位置(含高度)并清零速度,
 		# 避免"像没死一样"平滑滑向出生点
+		_vel = Vector3.ZERO
 		return server_pos
 
-	var t: float = min(1.0, delta * 4.0)
-	local_pos.x += dx * t
-	local_pos.z += dz * t
+	# 平滑逼近: 速率 CORRECTION_BLEND (1/秒), 帧率无关
+	local_pos.x = Motion.smooth(local_pos.x, server_pos.x, Config.CORRECTION_BLEND, delta)
+	local_pos.z = Motion.smooth(local_pos.z, server_pos.z, Config.CORRECTION_BLEND, delta)
 	return local_pos
 
 ## AABB 碰撞解析: 每次把重叠按 X/Z 中穿透较浅的一轴完全移出,
@@ -231,12 +284,82 @@ func _collide(pos: Vector3) -> Vector3:
 
 	return pos
 
+## 相机: 位置经指数平滑跟随玩家 (吸收碰撞/校正的微小抖动), 首帧直接落位避免飞入;
+## yaw/pitch 直接跟随鼠标 (1:1, 保证瞄准精准), 仅 strafe 倾斜 (roll) 做平滑。
+## 附加头部晃动/落地冲击/速度 FOV 增强存在感。
+func _update_camera(delta: float) -> void:
+	if _state == null:
+		return
+	if _state.session.get("selfId", null) == null:
+		return
+
+	var store_local_pos: Vector3 = _state.store.get("localPos", Vector3.ZERO)
+	var camera: Camera3D = _scene_builder.get_camera()
+	if camera == null:
+		return
+
+	# 目标眼位
+	var eye := Vector3(store_local_pos.x, store_local_pos.y + Config.EYE_HEIGHT, store_local_pos.z)
+
+	# 头部晃动: 随水平速度缩放
+	var h_speed := Vector2(_vel.x, _vel.z).length()
+	var h_dir := Vector2.ZERO
+	if h_speed > 0.01:
+		h_dir = Vector2(_vel.x, _vel.z).normalized()
+		_bob_phase += delta * Config.HEADBOB_FREQ * (h_speed / Config.MOVE_SPEED)
+		var bob := Vector3.RIGHT * cos(_bob_phase) * Config.HEADBOB_AMP * (h_speed / Config.MOVE_SPEED)
+		bob.y = abs(sin(_bob_phase)) * Config.HEADBOB_AMP * 0.5 * (h_speed / Config.MOVE_SPEED)
+		eye += bob
+
+	# 落地冲击下沉 (弹簧恢复)
+	_land_impact = Motion.smooth(_land_impact, 0.0, Config.LAND_IMPACT_DECAY, delta)
+	eye.y -= _land_impact
+
+	# 相机位置: 首帧直接落位 (避免从原点飞入), 之后指数平滑 (帧率无关)
+	if not _cam_pos_set:
+		_cam_pos = eye
+		_cam_pos_set = true
+	else:
+		_cam_pos = Motion.smooth_vec(_cam_pos, eye, Config.CAM_POS_SMOOTH, delta)
+	camera.position = _cam_pos
+
+	# 相机角度: yaw/pitch 直接跟随鼠标 (1:1, 保证瞄准精准); 仅 roll 平滑
+	var yaw: float = _state.session.get("yaw", 0.0)
+	var pitch: float = _state.session.get("pitch", 0.0)
+
+	# strafe 倾斜: 横移时相机轻微 roll (平滑过渡)
+	var target_roll := 0.0
+	if h_speed > 0.01 and h_dir.length() > 0.01:
+		var strafe_dir := Vector2(-h_dir.y, h_dir.x)  # 垂直于移动方向
+		target_roll = strafe_dir.x * Config.STRAFE_TILT * (h_speed / Config.MOVE_SPEED)
+	_cam_roll = Motion.smooth(_cam_roll, target_roll, Config.CAM_ROT_SMOOTH, delta)
+
+	camera.rotation = Vector3(pitch, yaw, _cam_roll)
+
+	# 速度 FOV: 首帧读取相机当前 FOV 作为基准, 之后随速度平滑增减
+	if not _fov_base_set:
+		_fov_base = camera.fov
+		_fov_base_set = true
+	var target_fov := _fov_base + Config.SPEED_FOV * (h_speed / Config.MOVE_SPEED)
+	_fov_extra = Motion.smooth(_fov_extra, target_fov - _fov_base, Config.CAM_ROT_SMOOTH, delta)
+	camera.fov = _fov_base + _fov_extra
+
 func _update_player_models_delta(delta: float) -> void:
 	var players = _state.store.get("players", {})
 	var my_id := _my_id()
 	var camera: Camera3D = _scene_builder.get_camera()
 	if camera == null:
 		return
+
+	var now := Time.get_ticks_msec() / 1000.0
+
+	# 清理已离开玩家的快照缓冲
+	var stale: Array = []
+	for uid in _remote_buffers.keys():
+		if not players.has(uid):
+			stale.append(uid)
+	for uid in stale:
+		_remote_buffers.erase(uid)
 
 	for uid in players.keys():
 		if uid == my_id:
@@ -246,30 +369,38 @@ func _update_player_models_delta(delta: float) -> void:
 			continue
 		var group: Node3D = pm.get("group")
 
-		# 位置突变检测(重生/传送): 目标位置与当前位置跳跃过大说明发生了瞬移,
-		# 直接同步角色模型到新位置而非插值平滑, 避免"被打死者像没死一样滑向出生点"
+		# 快照缓冲: 记录带时间戳的位置快照
+		var buf: Motion.SnapshotBuffer = _remote_buffers.get(uid)
+		if buf == null:
+			buf = Motion.SnapshotBuffer.new()
+			_remote_buffers[uid] = buf
 		var target_pos: Vector3 = pm.get("target_pos", Vector3.ZERO)
+		buf.push(now, target_pos)
+
+		# 固定延迟插值: 渲染"过去"的快照, 消除包到达抖动
+		var render_t := now - Config.REMOTE_INTERP_DELAY
+		var sampled := buf.sample(render_t)
+		if sampled.is_empty():
+			continue
+
+		var interp_pos: Vector3 = sampled["pos"]
+		var move_dir: Vector3 = sampled["dir"]
+
+		# 位置突变检测 (重生/传送): 直接同步而非插值
 		var group_pos: Vector3 = group.position
-		var dist_sq = (target_pos.x - group_pos.x) * (target_pos.x - group_pos.x) + (target_pos.z - group_pos.z) * (target_pos.z - group_pos.z)
+		var dist_sq = (interp_pos.x - group_pos.x) * (interp_pos.x - group_pos.x) + (interp_pos.z - group_pos.z) * (interp_pos.z - group_pos.z)
 
 		if dist_sq > Config.TELEPORT_SNAP_DIST_SQ:
-			group.position = target_pos
+			group.position = interp_pos
 		else:
-			group.position = group_pos.lerp(target_pos, min(1.0, delta * 12.0))
+			# 插值位置再经一层平滑 (消除快照区间边界的折角)
+			group.position = Motion.smooth_vec(group.position, interp_pos, 20.0, delta)
 		group.position = _collide(group.position)
 
-		var dir = target_pos - group.position
-		if dir.length_squared() > 0.001:
-			dir.y = 0.0
-			dir = dir.normalized()
-			var target_rot = atan2(dir.x, dir.z)
-			if target_rot:
-				var rot_diff = target_rot - group.rotation.y
-				if rot_diff > PI:
-					rot_diff -= PI * 2.0
-				elif rot_diff < -PI:
-					rot_diff += PI * 2.0
-				group.rotation.y += rot_diff * min(1.0, delta * 10.0)
+		# 朝向: 从插值移动方向推导; 静止时保持当前朝向 (不更新)
+		if move_dir.length_squared() > 0.0001:
+			var target_rot := atan2(move_dir.x, move_dir.z)
+			group.rotation.y = Motion.smooth_angle(group.rotation.y, target_rot, 12.0, delta)
 
 		# 墙体遮挡: 视线被建筑挡住时隐藏敌人, 防止"隔墙透视"
 		if camera:
@@ -281,22 +412,6 @@ func _update_player_models_delta(delta: float) -> void:
 			if target_dist > 0.5:
 				var wall_hits = _ray_intersects_obstacles(eye_pos, direction, target_dist - 0.2)
 				group.visible = not wall_hits
-
-func _update_camera() -> void:
-	if _state == null:
-		return
-	if _state.session.get("selfId", null) == null:
-		return
-
-	var store_local_pos: Vector3 = _state.store.get("localPos", Vector3.ZERO)
-	var camera: Camera3D = _scene_builder.get_camera()
-	if camera == null:
-		return
-
-	camera.position = Vector3(store_local_pos.x, store_local_pos.y + Config.EYE_HEIGHT, store_local_pos.z)
-	var yaw: float = _state.session.get("yaw", 0.0)
-	var pitch: float = _state.session.get("pitch", 0.0)
-	camera.rotation = Vector3(pitch, yaw, 0)
 
 func _send_input_to_server() -> void:
 	if _state == null:
@@ -313,7 +428,7 @@ func _send_input_to_server() -> void:
 	var _r = Vector3(cos(yaw), 0, -sin(yaw))
 	var mv = compute_move(_f, _r)
 	var my = 0.0
-	if not _state.session.get("onGround", false) and _get_vel_y() > 0:
+	if not _on_ground and _get_vel_y() > 0:
 		my = Config.INPUT_SEND_SPEED
 	elif _is_shift_pressed() or _is_crouch_pressed():
 		my = -Config.INPUT_SEND_SPEED
