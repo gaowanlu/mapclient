@@ -38,6 +38,16 @@ const GROUND_Y_DEFAULT := 0   ## 地面高度默认值 (服务器未下发时使
 const LOOK_TOUCH_SENS := 0.0045
 const MOUSE_SENS := 0.0022
 
+# ---- 视角模式 (第一/第三人称) ----
+const VIEW_MODE_FIRST := 0    ## 第一人称
+const VIEW_MODE_THIRD := 1   ## 第三人称 (轨道跟随)
+
+# ---- 第三人称相机参数 ----
+const TPP_DIST := 4.2          ## 轨道半径 (世界单位): 相机绕玩家的水平距离
+const TPP_HEIGHT := 1.2        ## 轨道中心高于玩家位置的高度 (看向胸口)
+const TPP_PITCH_MAX := 1.2    ## 第三人称轨道俯仰上限 (弧度): 限制相机轨道角度, 防止过陡
+const TPP_MODE_SMOOTH := 8.0  ## 视角模式切换过渡 (1/秒): 第一/第三人称互切
+
 # ---- 聊天 ----
 const CHAT_MAX_LEN := 120
 const CHAT_LINE_MAX := 60

@@ -21,6 +21,7 @@ const _TOUCH_BUTTONS := {
 	"JumpButton": "jump",
 	"CrouchButton": "crouch",
 	"BedButton": "bed",
+	"ViewButton": "view",
 }
 
 const MOUSE_SENS := 0.0022
@@ -108,6 +109,13 @@ func _unhandled_input(event: InputEvent) -> void:
 					if _player_controller and _player_controller.has_method("try_jump"):
 						_player_controller.try_jump()
 
+	if event is InputEventKey:
+		if event.pressed and not event.echo:
+			if event.keycode == KEY_V:
+				if not _is_typing_in_text_input():
+					if _player_controller and _player_controller.has_method("toggle_view_mode"):
+						_player_controller.toggle_view_mode()
+
 func _is_touchscreen() -> bool:
 	return DisplayServer.is_touchscreen_available()
 
@@ -161,6 +169,10 @@ func _handle_button_touch(idx: int, action: String, pressed: bool) -> void:
 			if pressed:
 				if _player_controller and _player_controller.has_method("on_interact"):
 					_player_controller.on_interact()
+		"view":
+			if pressed:
+				if _player_controller and _player_controller.has_method("toggle_view_mode"):
+					_player_controller.toggle_view_mode()
 
 func _handle_touch_start(touches: Array) -> void:
 	_last_touch_time = Time.get_ticks_msec()

@@ -1,18 +1,18 @@
 extends RefCounted
-# player_avatar.gd — 程序化角色模型: 写实士兵 (头盔/战术背心/作战服/护具/靴/手套)
-# + 关节层级 rig + 双手持枪姿势 + 程序化动画 (跑/走/跳/落地/待机呼吸)。
+# skeletal_avatar.gd — 角色模型系统 (关节层级 + 分段蒙皮网格 + 程序化动画)
 #
-# 构建管线: 所有部件均为代码生成的基元网格 (胶囊/球/盒/圆台), 通过关节节点层级挂载,
-# 动画由控制器每帧驱动关节旋转/位移 (跑动循环/跳跃/落地/待机呼吸), 全部经指数平滑过渡。
+# 架构:
+#   - 关节层级 (Node3D): Pelvis→Spine→Chest→Neck→Head, 双臂/双腿链
+#   - 每个关节挂载对应分段网格 (圆柱/盒/球), 网格沿 -Y 悬挂, 旋转轴在关节处
+#   - 动画由控制器每帧驱动关节旋转/位移 (走/跑/跳/落地/待机), 指数平滑过渡
 #
-# 坐标约定: 角色朝 -Z (Godot 前方), Y 向上; 关节节点位于肢体根部 (pivot),
-# 网格沿 -Y 悬挂, 保证旋转轴在关节处。
+# 坐标约定: 角色朝 -Z (Godot 前方), Y 向上; 关节节点位于肢体根部 (pivot)。
 
 const Config = preload("res://scripts/map3d/config.gd")
 const Motion = preload("res://scripts/map3d/motion.gd")
 
 # ---- 人体比例 (米, 参考成年男性士兵) ----
-const PELVIS_Y := 0.98          # 骨盆高度 (根节点到骨盆)
+const PELVIS_Y := 0.98          # 骨盆高度
 const TORSO_H := 0.58           # 躯干高度 (骨盆→颈根)
 const NECK_H := 0.09            # 颈高
 const HEAD_R := 0.115           # 头部半径
@@ -21,7 +21,7 @@ const UPPER_ARM_LEN := 0.30    # 上臂长
 const FOREARM_LEN := 0.27      # 前臂长
 const HAND_LEN := 0.10          # 手长
 const THIGH_LEN := 0.42        # 大腿长
-const SHIN_LEN := 0.40         # 小腿长
+const SHIN_LEN := 0.40          # 小腿长
 const FOOT_H := 0.09            # 靴高
 const FOOT_LEN := 0.26          # 靴长
 
@@ -29,17 +29,21 @@ const FOOT_LEN := 0.26          # 靴长
 const IDLE_BREATH_AMP := 0.012     # 呼吸起伏幅度 (米)
 const IDLE_BREATH_FREQ := 0.35    # 呼吸频率 (Hz)
 const IDLE_SWAY_AMP := 0.018      # 待机重心摇摆幅度 (弧度)
-const RUN_CYCLE_FREQ := 3.2       # 跑步周期频率 (Hz, 满速) - 增加频率让动作更快
-const RUN_HIP_SWING := 0.85      # 跑步髋摆幅 (弧度) - 大幅增加让抬腿更明显
-const RUN_KNEE_BEND := 1.25      # 跑步后摆屈膝幅度 - 增加让膝盖弯曲更明显
-const RUN_TORSO_LEAN := 0.20    # 跑步前倾角 (弧度) - 增加让前倾更明显
-const RUN_BOB_AMP := 0.060       # 跑步垂直起伏幅度 (米) - 增加让上下起伏更明显
-const JUMP_TUCK := 0.50          # 跳跃抱膝髋屈幅度 (弧度)
+const WALK_CYCLE_FREQ := 1.8      # 走路周期频率 (Hz)
+const RUN_CYCLE_FREQ := 3.2       # 跑步周期频率 (Hz)
+const WALK_HIP_SWING := 0.45     # 走路髋摆幅 (弧度)
+const RUN_HIP_SWING := 0.85      # 跑步髋摆幅 (弧度)
+const WALK_KNEE_BEND := 0.65     # 走路屈膝幅度
+const RUN_KNEE_BEND := 1.25     # 跑步屈膝幅度
+const WALK_TORSO_LEAN := 0.08    # 走路前倾角
+const RUN_TORSO_LEAN := 0.20    # 跑步前倾角
+const RUN_BOB_AMP := 0.060       # 跑步垂直起伏幅度 (米)
+const JUMP_TUCK := 0.50           # 跳跃抱膝髋屈幅度 (弧度)
 const JUMP_KNEE := 1.10          # 跳跃屈膝幅度 (弧度)
 const FALL_POSE := 0.30          # 下落伸腿幅度 (弧度)
-const GUN_AIM_PITCH := 0.15      # 持枪俯仰 (平举瞄准) - 改为正角度让枪抬起
-const GUN_AIM_YAW := 0.0         # 持枪偏航 (正对前方)
-const GUN_RAISE_HEIGHT := 0.12  # 持枪高度 (米) - 新增: 让枪举起在胸前
+const GUN_AIM_PITCH := 0.15     # 持枪俯仰 (平举瞄准)
+const GUN_AIM_YAW := 0.0        # 持枪偏航
+const GUN_RAISE_HEIGHT := 0.12  # 持枪高度 (米)
 
 # ---- 关节引用键 ----
 const _JOINT_KEYS := [
@@ -164,44 +168,38 @@ static func animate(rig: Dictionary, state: Dictionary, delta: float) -> void:
 	var vel_y: float = float(state.get("vel_y", 0.0))
 	var time: float = float(state.get("time", 0.0))
 
-	# ---- 目标姿态 (跑步周期 / 跳跃 / 落地 / 待机) ----
+	# ---- 目标姿态 (跑/走周期 / 跳跃 / 落地 / 待机) ----
 	var target := {}
 	for key in _JOINT_KEYS:
 		target[key] = {"rx": 0.0, "ry": 0.0, "rz": 0.0, "pos_y": 0.0}
 
 	if speed > 0.02:
 		# ---- 跑/走周期: 髋摆 + 屈膝 + 躯干前倾 + 垂直起伏 ----
-		var phase := time * RUN_CYCLE_FREQ * TAU
+		var phase := time * (WALK_CYCLE_FREQ if speed < 0.5 else RUN_CYCLE_FREQ) * TAU
+		var hip_swing := WALK_HIP_SWING if speed < 0.5 else RUN_HIP_SWING
+		var knee_bend := WALK_KNEE_BEND if speed < 0.5 else RUN_KNEE_BEND
+		var torso_lean := WALK_TORSO_LEAN if speed < 0.5 else RUN_TORSO_LEAN
 		var swing := sin(phase)
 		var swing2 := sin(phase + PI)  # 反相 (对侧腿)
 
-		# 髋: 前后摆 (绕 X 轴), 对侧腿反相
-		target["left_hip"]["rx"] = swing * RUN_HIP_SWING * speed
-		target["right_hip"]["rx"] = swing2 * RUN_HIP_SWING * speed
-		# 膝: 后摆时屈膝 (摆动相), 前摆时伸展 (支撑相)
-		target["left_knee"]["rx"] = maxf(0.0, -swing) * RUN_KNEE_BEND * speed
-		target["right_knee"]["rx"] = maxf(0.0, -swing2) * RUN_KNEE_BEND * speed
-		# 踝: 蹬地/回勾
+		target["left_hip"]["rx"] = swing * hip_swing * speed
+		target["right_hip"]["rx"] = swing2 * hip_swing * speed
+		target["left_knee"]["rx"] = maxf(0.0, -swing) * knee_bend * speed
+		target["right_knee"]["rx"] = maxf(0.0, -swing2) * knee_bend * speed
 		target["left_ankle"]["rx"] = -swing * 0.35 * speed
 		target["right_ankle"]["rx"] = -swing2 * 0.35 * speed
-		# 躯干前倾 + 反扭 (跑步时躯干轻微反向旋转)
-		target["chest"]["rx"] = RUN_TORSO_LEAN * speed
+		target["chest"]["rx"] = torso_lean * speed
 		target["chest"]["ry"] = -swing * 0.12 * speed
-		# 头: 稳定朝向 (抵消躯干旋转)
-		target["head"]["rx"] = -RUN_TORSO_LEAN * 0.5 * speed
-		# 手臂: 持枪姿势 (肩上抬/肘弯曲), 跑步时身体起伏带动微摆
+		target["head"]["rx"] = -torso_lean * 0.5 * speed
 		target["left_shoulder"]["rx"] = -0.8
 		target["left_shoulder"]["ry"] = -0.3
-		target["left_shoulder"]["rz"] = 0.0 + swing2 * 0.08 * speed
 		target["right_shoulder"]["rx"] = -0.8
 		target["right_shoulder"]["ry"] = 0.3
-		target["right_shoulder"]["rz"] = 0.0 + swing * 0.08 * speed
 		target["left_elbow"]["rx"] = -0.6
 		target["right_elbow"]["rx"] = -0.6
 		target["left_wrist"]["rx"] = 0.3
 		target["right_wrist"]["rx"] = 0.3
-		# 垂直起伏
-		target["pelvis"]["pos_y"] = abs(sin(phase)) * RUN_BOB_AMP * speed
+		target["pelvis"]["pos_y"] = abs(sin(phase)) * (RUN_BOB_AMP if speed >= 0.5 else 0.04) * speed
 	else:
 		# ---- 待机: 呼吸 + 重心摇摆 + 持枪瞄准姿势 ----
 		var breath := sin(time * IDLE_BREATH_FREQ * TAU)
@@ -209,7 +207,6 @@ static func animate(rig: Dictionary, state: Dictionary, delta: float) -> void:
 		target["pelvis"]["pos_y"] = breath * IDLE_BREATH_AMP
 		target["head"]["rx"] = sin(time * 0.23 * TAU) * IDLE_SWAY_AMP
 		target["neck"]["rz"] = sin(time * 0.17 * TAU) * IDLE_SWAY_AMP * 0.5
-		# 手臂: 保持瞄准姿势
 		target["left_shoulder"]["rx"] = -0.8
 		target["left_shoulder"]["ry"] = -0.3
 		target["right_shoulder"]["rx"] = -0.8
@@ -222,7 +219,6 @@ static func animate(rig: Dictionary, state: Dictionary, delta: float) -> void:
 	if not on_ground:
 		# ---- 空中: 抱膝 (上升) / 伸腿 (下落) ----
 		if vel_y > 0.0:
-			# 上升: 大腿上提 + 屈膝 (跳跃 pose)
 			target["left_hip"]["rx"] = -JUMP_TUCK
 			target["right_hip"]["rx"] = -JUMP_TUCK
 			target["left_knee"]["rx"] = JUMP_KNEE
@@ -230,7 +226,6 @@ static func animate(rig: Dictionary, state: Dictionary, delta: float) -> void:
 			target["left_ankle"]["rx"] = 0.3
 			target["right_ankle"]["rx"] = 0.3
 		else:
-			# 下落: 大腿前伸 + 膝微屈 (落地准备)
 			target["left_hip"]["rx"] = FALL_POSE
 			target["right_hip"]["rx"] = FALL_POSE
 			target["left_knee"]["rx"] = 0.4
@@ -272,7 +267,7 @@ static func _build_materials(is_self: bool) -> Dictionary:
 	return mats
 
 # ---------------------------------------------------------------------------
-# 网格构建 helpers
+# 网格构建 helpers (每个网格都设置 material_override, 保证颜色正确)
 # ---------------------------------------------------------------------------
 static func _make_box_mesh(name: String, w: float, h: float, d: float, mat: Material) -> MeshInstance3D:
 	var mesh := BoxMesh.new()
@@ -342,7 +337,6 @@ static func _make_vest(mats: Dictionary) -> Node3D:
 		side_mesh.position = Vector3(side * 0.17, 0.32, 0)
 		vest.add_child(side_mesh)
 
-		# 肩带 (连接背心与前胸板)
 		var strap := _make_box_mesh("VestStrap" + str(int(side)), 0.055, 0.035, 0.24, mats["strap"])
 		strap.position = Vector3(side * 0.11, 0.50, 0)
 		vest.add_child(strap)
@@ -480,7 +474,7 @@ static func _build_leg(pelvis: Node3D, mats: Dictionary, side_name: String, rig:
 	boot_sole.position = Vector3(0, -FOOT_H - 0.02, -0.045)
 	ankle.add_child(boot_sole)
 
-## 武器: 加载 AK-47 GLB (缩放 0.55), 挂在右手腕, 低指向姿势
+## 武器: 加载 AK-47 GLB (缩放 0.55), 挂在右手腕, 平举胸前姿势
 static func _build_gun() -> Node3D:
 	var gun := Node3D.new()
 	gun.name = "Gun"
@@ -497,12 +491,12 @@ static func _build_gun() -> Node3D:
 			gun.add_child(gun_model)
 			model_loaded = true
 	if not model_loaded:
-		push_warning("[player_avatar] AK-47 模型未找到: " + model_path)
+		push_warning("[skeletal_avatar] AK-47 模型未找到: " + model_path)
 		var gun_mat := _make_mat(Color(0.13, 0.15, 0.19), 0.5, 0.6)
 		var gun_box := _make_box_mesh("GunBox", 0.12, 0.14, 0.5, gun_mat)
 		gun.add_child(gun_box)
 
-	# 持枪姿势: 双手持枪瞄准姿势 (枪身正对前方, 略低于视线, 举起在胸前)
+	# 持枪姿势: 枪身正对前方, 举起在胸前
 	gun.rotation = Vector3(GUN_AIM_PITCH, GUN_AIM_YAW, 0.0)
 	gun.position = Vector3(0.0, GUN_RAISE_HEIGHT, -0.15)
 

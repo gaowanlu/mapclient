@@ -10,7 +10,7 @@ extends Node
 const Config = preload("res://scripts/map3d/config.gd")
 const ProtoCmdScript = preload("res://scripts/proto_res/proto_cmd.gd")
 const Motion = preload("res://scripts/map3d/motion.gd")
-const PlayerAvatar = preload("res://scripts/map3d/player_avatar.gd")
+const SkeletalAvatar = preload("res://scripts/map3d/skeletal_avatar.gd")
 
 var _scene: Node3D
 var _state: Node
@@ -31,6 +31,10 @@ var _land_impact := 0.0         ## 当前落地冲击下沉量
 var _fov_base := 78.0           ## 基础 FOV (首帧从相机读取)
 var _fov_base_set := false
 var _fov_extra := 0.0           ## 速度附加 FOV (平滑值)
+
+# ---- 视角模式 (第一/第三人称) ----
+var _view_mode: int = Config.VIEW_MODE_FIRST  ## 当前视角模式
+var _tpp_blend := 0.0           ## 第三人称混合系数 0..1 (模式切换过渡, 平滑)
 
 # ---- 远端玩家快照缓冲 (userId -> SnapshotBuffer) ----
 var _remote_buffers: Dictionary = {}
@@ -158,6 +162,35 @@ func on_interact() -> void:
 	var bed_id = nearest_free_bed()
 	if bed_id != "":
 		send_sleep(bed_id, true)
+
+## ---- 视角模式 (第一/第三人称) ----
+
+## 当前视角模式 (Config.VIEW_MODE_FIRST / Config.VIEW_MODE_THIRD)。
+func get_view_mode() -> int:
+	return _view_mode
+
+## 设置视角模式 (切换时 _tpp_blend 平滑过渡, 避免相机跳变)。
+func set_view_mode(mode: int) -> void:
+	if mode != Config.VIEW_MODE_FIRST and mode != Config.VIEW_MODE_THIRD:
+		return
+	if _view_mode == mode:
+		return
+	_view_mode = mode
+	# 同步本地模型可见性 (第一人称隐藏身体, 第三人称显示)
+	var players: Dictionary = _state.store.get("players", {})
+	var my_id := _my_id()
+	if not my_id.is_empty() and players.has(my_id):
+		var pm: Dictionary = players[my_id]
+		var group: Node3D = pm.get("group")
+		if group:
+			group.visible = mode != Config.VIEW_MODE_FIRST
+
+## 切换第一/第三人称 (V 键 / 触屏按钮)。
+func toggle_view_mode() -> void:
+	if _view_mode == Config.VIEW_MODE_FIRST:
+		set_view_mode(Config.VIEW_MODE_THIRD)
+	else:
+		set_view_mode(Config.VIEW_MODE_FIRST)
 
 func _process(delta: float) -> void:
 	if _state == null:
@@ -290,6 +323,7 @@ func _collide(pos: Vector3) -> Vector3:
 ## 相机: 位置经指数平滑跟随玩家 (吸收碰撞/校正的微小抖动), 首帧直接落位避免飞入;
 ## yaw/pitch 直接跟随鼠标 (1:1, 保证瞄准精准), 仅 strafe 倾斜 (roll) 做平滑。
 ## 附加头部晃动/落地冲击/速度 FOV 增强存在感。
+## 视角模式: 第一人称 (相机=眼位) / 第三人称 (轨道跟随+避障), _tpp_blend 0↔1 平滑过渡。
 func _update_camera(delta: float) -> void:
 	if _state == null:
 		return
@@ -301,8 +335,8 @@ func _update_camera(delta: float) -> void:
 	if camera == null:
 		return
 
-	# 目标眼位
-	var eye := Vector3(store_local_pos.x, store_local_pos.y + Config.EYE_HEIGHT, store_local_pos.z)
+	var yaw: float = _state.session.get("yaw", 0.0)
+	var pitch: float = _state.session.get("pitch", 0.0)
 
 	# 头部晃动: 随水平速度缩放
 	var h_speed := Vector2(_vel.x, _vel.z).length()
@@ -310,25 +344,23 @@ func _update_camera(delta: float) -> void:
 	if h_speed > 0.01:
 		h_dir = Vector2(_vel.x, _vel.z).normalized()
 		_bob_phase += delta * Config.HEADBOB_FREQ * (h_speed / Config.MOVE_SPEED)
+
+	# 模式过渡系数: 0=第一人称, 1=第三人称 (指数平滑, 帧率无关); 接近目标时吸附消除拖尾
+	var target_blend: float = 1.0 if _view_mode == Config.VIEW_MODE_THIRD else 0.0
+	_tpp_blend = Motion.smooth(_tpp_blend, target_blend, Config.TPP_MODE_SMOOTH, delta)
+	if absf(_tpp_blend - target_blend) < 0.001:
+		_tpp_blend = target_blend
+	var blend := _tpp_blend
+
+	# ---- 第一人称眼位 (含晃动/落地冲击) ----
+	var eye := Vector3(store_local_pos.x, store_local_pos.y + Config.EYE_HEIGHT, store_local_pos.z)
+	if h_speed > 0.01:
 		var bob := Vector3.RIGHT * cos(_bob_phase) * Config.HEADBOB_AMP * (h_speed / Config.MOVE_SPEED)
 		bob.y = abs(sin(_bob_phase)) * Config.HEADBOB_AMP * 0.5 * (h_speed / Config.MOVE_SPEED)
 		eye += bob
-
 	# 落地冲击下沉 (弹簧恢复)
 	_land_impact = Motion.smooth(_land_impact, 0.0, Config.LAND_IMPACT_DECAY, delta)
 	eye.y -= _land_impact
-
-	# 相机位置: 首帧直接落位 (避免从原点飞入), 之后指数平滑 (帧率无关)
-	if not _cam_pos_set:
-		_cam_pos = eye
-		_cam_pos_set = true
-	else:
-		_cam_pos = Motion.smooth_vec(_cam_pos, eye, Config.CAM_POS_SMOOTH, delta)
-	camera.position = _cam_pos
-
-	# 相机角度: yaw/pitch 直接跟随鼠标 (1:1, 保证瞄准精准); 仅 roll 平滑
-	var yaw: float = _state.session.get("yaw", 0.0)
-	var pitch: float = _state.session.get("pitch", 0.0)
 
 	# strafe 倾斜: 横移时相机轻微 roll (平滑过渡)
 	var target_roll := 0.0
@@ -337,7 +369,25 @@ func _update_camera(delta: float) -> void:
 		target_roll = strafe_dir.x * Config.STRAFE_TILT * (h_speed / Config.MOVE_SPEED)
 	_cam_roll = Motion.smooth(_cam_roll, target_roll, Config.CAM_ROT_SMOOTH, delta)
 
-	camera.rotation = Vector3(pitch, yaw, _cam_roll)
+	# ---- 两套相机目标: 第一人称眼位 / 第三人称轨道 ----
+	var fp_pos := eye
+	var tpp := _tpp_camera_transform(store_local_pos, yaw, pitch)
+	var tpp_pos: Vector3 = tpp["pos"]
+	var tpp_rot: Vector3 = tpp["rot"]
+
+	# 位置: 首帧直接落位 (避免从原点飞入), 之后指数平滑 (帧率无关)
+	if not _cam_pos_set:
+		_cam_pos = fp_pos.lerp(tpp_pos, blend)
+		_cam_pos_set = true
+	else:
+		_cam_pos = Motion.smooth_vec(_cam_pos, fp_pos.lerp(tpp_pos, blend), Config.CAM_POS_SMOOTH, delta)
+	camera.position = _cam_pos
+
+	# 角度: yaw/pitch 直接跟随鼠标 (1:1, 保证瞄准精准); 仅 roll 平滑; 模式切换经 blend 过渡
+	camera.rotation = Vector3(
+		lerpf(pitch, tpp_rot.x, blend),
+		yaw,
+		lerpf(_cam_roll, tpp_rot.z, blend))
 
 	# 速度 FOV: 首帧读取相机当前 FOV 作为基准, 之后随速度平滑增减
 	if not _fov_base_set:
@@ -347,6 +397,167 @@ func _update_camera(delta: float) -> void:
 	_fov_extra = Motion.smooth(_fov_extra, target_fov - _fov_base, Config.CAM_ROT_SMOOTH, delta)
 	camera.fov = _fov_base + _fov_extra
 
+	# 视角模型 (第一人称枪/手臂): 第三人称下隐藏, 避免穿帮
+	var view_model: Node3D = _scene_builder.get_view_model()
+	if view_model:
+		view_model.visible = blend < 0.1
+
+## 第三人称轨道相机: 相机绕玩家轨道, 鼠标俯仰控制轨道俯仰 (相机升高/降低),
+## 相机始终看向轨道中心 (玩家), 保证玩家始终位于屏幕中央。
+## 返回 {pos: Vector3, rot: Vector3}。
+func _tpp_camera_transform(player_pos: Vector3, yaw: float, pitch: float) -> Dictionary:
+	var tpp_dist := Config.TPP_DIST
+
+	# 轨道中心: 玩家位置 + 高度偏移 (看向胸口)
+	var center := Vector3(player_pos.x, player_pos.y + Config.TPP_HEIGHT, player_pos.z)
+
+	# 轨道俯仰角: 鼠标向下 (pitch<0) 时相机升高俯视玩家, 向上 (pitch>0) 时相机降低仰视
+	# 轨道俯仰角 = -pitch (鼠标向下看 => 相机在上方俯视; 鼠标向上看 => 相机在下方仰视)
+	# 限制轨道俯仰角在 [-TPP_PITCH_MAX, +TPP_PITCH_MAX], 防止相机过陡
+	var orbit_pitch := clampf(-pitch, -Config.TPP_PITCH_MAX, Config.TPP_PITCH_MAX)
+
+	# 轨道偏移: 水平向后拉 (视线反方向 = 玩家背后), 俯仰控制相机高低
+	# 相机 forward = (-sin(yaw), 0, -cos(yaw)), 故"背后"取其反方向 (sin(yaw), 0, cos(yaw))
+	var behind := Vector3(sin(yaw), 0.0, cos(yaw))
+	var offset_horiz := cos(orbit_pitch) * tpp_dist
+	var result := Vector3(
+		center.x + behind.x * offset_horiz,
+		center.y + sin(orbit_pitch) * tpp_dist,
+		center.z + behind.z * offset_horiz)
+
+	# 地面约束 (安全网): 相机最低不能低于地面 + 0.3 (避免贴地/穿地)
+	var ground_y: float = float(_state.session.get("GROUND_Y", Config.GROUND_Y_DEFAULT)) if _state else Config.GROUND_Y_DEFAULT
+	var min_cam_y := ground_y + 0.3
+	if result.y < min_cam_y:
+		result.y = min_cam_y
+
+	# 墙壁保护: 轨道点被墙挡时, 将相机拉回到墙内侧 (避免穿墙)
+	result = _tpp_clamp_to_world(player_pos, result)
+
+	# 相机朝向: 看向轨道中心 (保证玩家始终位于屏幕中央)
+	# look_dir = center - result; Godot 中 rotation.x 负值=俯视 (look_dir.y<0 时 asin 为负)
+	var look_dir := center - result
+	var tpp_rot := Vector3(
+		asin(clampf(look_dir.y / look_dir.length(), -1.0, 1.0)),
+		atan2(-look_dir.x, -look_dir.z),
+		0.0)
+	return {"pos": result, "rot": tpp_rot}
+
+## 第三人称相机避障: 从玩家头部向轨道点发射射线, 被墙挡时将相机拉回到墙内侧。
+func _tpp_clamp_to_world(player_pos: Vector3, camera_pos: Vector3) -> Vector3:
+	var camera_dir: Vector3 = camera_pos - player_pos
+	var camera_dist: float = camera_dir.length()
+	if camera_dist < 0.1:
+		return camera_pos
+
+	var dir: Vector3 = camera_dir / camera_dist
+	var from: Vector3 = player_pos + Vector3(0, Config.EYE_HEIGHT, 0)
+	var obstruction := _ray_obstruction(from, dir, camera_dist)
+	if obstruction > 0.0:
+		# 命中墙: 将相机拉回到墙表面内侧 (留 0.15 余量避免近剪切面穿墙)
+		return from + dir * (obstruction - 0.15)
+	return camera_pos
+
+## 射线-AABB 相交检测 (slab method): 返回射线穿过的最近距离, 无碰撞返回 -1。
+func _ray_obstruction(from: Vector3, dir: Vector3, max_dist: float) -> float:
+	var obstacles: Array = _state.store.get("obstacles", [])
+	var obstruction := -1.0
+
+	for o in obstacles:
+		var mesh: MeshInstance3D = o.get("mesh")
+		if mesh == null:
+			continue
+		var box_pos: Vector3 = mesh.position
+		var box_half: Vector3 = o.get("half", Vector3.ZERO)
+
+		var t_min := 0.0
+		var t_max := max_dist
+		var hit := true
+
+		for axis in 3:
+			var origin: float = [from.x, from.y, from.z][axis]
+			var direction: float = [dir.x, dir.y, dir.z][axis]
+			var box_min: float = [box_pos.x, box_pos.y, box_pos.z][axis] - [box_half.x, box_half.y, box_half.z][axis]
+			var box_max: float = [box_pos.x, box_pos.y, box_pos.z][axis] + [box_half.x, box_half.y, box_half.z][axis]
+
+			if absf(direction) < 1e-8:
+				# 射线平行于该轴: origin 在 slab 外则永远不相交 (跳过此盒)
+				if origin < box_min or origin > box_max:
+					hit = false
+					break
+			else:
+				var inv_dir := 1.0 / direction
+				var t1 := (box_min - origin) * inv_dir
+				var t2 := (box_max - origin) * inv_dir
+				if t1 > t2:
+					var temp := t1
+					t1 = t2
+					t2 = temp
+				t_min = maxf(t_min, t1)
+				t_max = minf(t_max, t2)
+
+				if t_min > t_max:
+					hit = false
+					break
+
+		if hit and t_min <= t_max and t_min >= 0.0:
+			obstruction = t_min
+			break
+
+	return obstruction
+
+## 本地角色模型驱动 (第三人称): 位置/朝向直接跟随本地玩家状态, 动画由速度模型驱动。
+## 第一人称下隐藏 (视角模型已接管画面), 避免相机穿进身体内部。
+func _update_local_avatar(my_id: String, players: Dictionary, now: float, delta: float) -> void:
+	if my_id.is_empty() or not players.has(my_id):
+		return
+	var pm: Dictionary = players[my_id]
+	var group: Node3D = pm.get("group")
+	if group == null:
+		return
+
+	# 自己的 ID 标签不在自己头顶显示
+	var lbl: Node3D = pm.get("label")
+	if lbl:
+		lbl.visible = false
+
+	if _view_mode == Config.VIEW_MODE_FIRST:
+		if group.visible:
+			group.visible = false
+		return
+
+	if not group.visible:
+		group.visible = true
+
+	# ---- 位置: 直接跟随本地玩家 (本地状态无网络延迟, 无需快照插值) ----
+	var lpos: Vector3 = _state.store.get("localPos", Vector3.ZERO)
+	group.position = lpos
+
+	# ---- 朝向: 直接跟随 yaw (角色朝 -Z, 与相机同一约定) ----
+	var yaw := 0.0
+	if _state.session:
+		yaw = float(_state.session.get("yaw", 0.0))
+	group.rotation.y = yaw
+
+	# ---- 动画: 本地速度模型驱动骨骼 (走/跑/跳/落地/待机) ----
+	var h_speed := Vector2(_vel.x, _vel.z).length()
+	var speed_norm := clampf(h_speed / Config.MOVE_SPEED, 0.0, 1.0)
+	var vel_y: float = 0.0
+	var vel_y_dict = _state.store.get("velY", {"v": 0.0})
+	if typeof(vel_y_dict) == TYPE_DICTIONARY:
+		vel_y = float(vel_y_dict.get("v", 0.0))
+	var on_ground := _on_ground
+
+	var rig: Dictionary = pm.get("rig", {})
+	if rig.is_empty():
+		return
+	SkeletalAvatar.animate(rig, {
+		"speed_norm": speed_norm,
+		"on_ground": on_ground,
+		"vel_y": vel_y,
+		"time": now,
+	}, delta)
+
 func _update_player_models_delta(delta: float) -> void:
 	var players = _state.store.get("players", {})
 	var my_id := _my_id()
@@ -355,6 +566,9 @@ func _update_player_models_delta(delta: float) -> void:
 		return
 
 	var now := Time.get_ticks_msec() / 1000.0
+
+	# 本地角色模型 (第三人称下可见, 由本地状态驱动)
+	_update_local_avatar(my_id, players, now, delta)
 
 	# 清理已离开玩家的快照缓冲
 	var stale: Array = []
@@ -449,7 +663,8 @@ func _update_remote_avatar_anim(uid: String, pm: Dictionary, interp_pos: Vector3
 	var rig: Dictionary = pm.get("rig", {})
 	if rig.is_empty():
 		return
-	PlayerAvatar.animate(rig, {
+
+	SkeletalAvatar.animate(rig, {
 		"speed_norm": speed_norm,
 		"on_ground": on_ground,
 		"vel_y": vel_y,
@@ -587,8 +802,9 @@ func _ray_intersects_obstacles(from: Vector3, dir: Vector3, max_dist: float) -> 
 	return false
 
 func create_player_mesh(is_self: bool, pid: String) -> Dictionary:
-	# 构建程序化角色模型 (写实士兵 + 关节 rig + 双手持枪), 动画由 _update_player_models_delta 驱动
-	var result := PlayerAvatar.build(is_self, pid)
+	# 构建角色模型 (骨骼系统: 关节层级 + 分段网格)
+	var result: Dictionary = SkeletalAvatar.build(is_self, pid)
+
 	var group: Node3D = result.get("group")
 
 	if _scene and group:

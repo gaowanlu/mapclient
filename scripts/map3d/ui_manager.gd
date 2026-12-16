@@ -342,7 +342,7 @@ func _on_settings_back_pressed() -> void:
 ## 显示操作帮助内容 (从设置页面的"操作帮助"菜单进入)。
 func show_operation_help() -> void:
 	if _settings_content:
-		_settings_content.text = "[b]操作帮助[/b]\n\nWASD / 方向键 — 移动\n空格 — 跳跃\n鼠标 — 瞄准\n鼠标左键 — 射击\nT — 聊天\nE — 上床/起床\nESC — 解锁鼠标"
+		_settings_content.text = "[b]操作帮助[/b]\n\nWASD / 方向键 — 移动\n空格 — 跳跃\n鼠标 — 瞄准\n鼠标左键 — 射击\nV — 切换第一/第三人称\nT — 聊天\nE — 上床/起床\nESC — 解锁鼠标"
 
 # ---- 遥测 ----
 func mark_seq() -> void:
