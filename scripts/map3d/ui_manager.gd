@@ -15,7 +15,6 @@ const C_SIGNAL := Color(0.435, 0.914, 0.690)   # #6fe9b0
 const C_AMBER := Color(1.0, 0.784, 0.341)      # #ffc857
 const C_EMBER := Color(1.0, 0.365, 0.365)      # #ff5d5d
 const C_STEEL := Color(0.561, 0.651, 0.784)   # #8fa6c8
-const C_OFFLINE_DOT := Color(0.227, 0.275, 0.349)  # #3a4659
 const C_CHAT_TEXT := Color(0.776, 0.839, 0.941)    # #c6d6f0
 const C_SYS := Color(0.318, 0.384, 0.490)         # #51627d
 
@@ -25,7 +24,6 @@ var _state: Node
 
 # ---- 缓存的节点引用 (_ready 时缓存) ----
 var _log: RichTextLabel
-var _conn_dot: ColorRect
 var _conn_state: Label
 var _tval_user: Label
 var _tval_map: Label
@@ -122,7 +120,6 @@ func _cache_nodes() -> void:
 	if telem:
 		var left := telem.get_node_or_null("MainRow/LeftSection")
 		var right := telem.get_node_or_null("MainRow/RightSection")
-		_conn_dot = left.get_node_or_null("SegConn/ConnDot") if left else null
 		_conn_state = left.get_node_or_null("SegConn/ConnState") if left else null
 		_tval_user = left.get_node_or_null("SegUser/TvalUser") if left else null
 		_tval_map = left.get_node_or_null("SegMap/TvalMap") if left else null
@@ -238,22 +235,9 @@ func log(msg: String) -> void:
 
 # ---- 连接状态指示 ----
 func set_conn(state: String) -> void:
-	if _conn_dot:
-		_conn_dot.color = _dot_color(state)
 	if _conn_state:
 		_conn_state.text = _state_text(state)
 		_conn_state.add_theme_color_override("font_color", _text_color(state))
-
-func _dot_color(state: String) -> Color:
-	match state:
-		CONN_ONLINE:
-			return C_SIGNAL
-		CONN_CONNECTING:
-			return C_AMBER
-		CONN_ERROR:
-			return C_EMBER
-		_:
-			return C_OFFLINE_DOT
 
 func _text_color(state: String) -> Color:
 	if state == CONN_ONLINE:

@@ -1,0 +1,6 @@
+[gd_scene format=3 uid="uid://bn1seo6mdncm2"]
+
+[ext_resource type="Script" path="res://scripts/map3d/debug_runner.gd" id="1"]
+
+[node name="DebugRunner" type="Node" unique_id=573881004]
+script = ExtResource("1")

@@ -62,7 +62,7 @@ scripts/map3d/             3D 客户端逻辑
   scene_builder.gd         静态 3D 场景：灯光 / 地面 / 相机 / 视角模型
   world_builder.gd         按服务器下发的配置构建地图与床
   player_controller.gd     移动 / 碰撞 / 相机 / 床交互
-  weapons.gd               射击、曳光、命中与墙体特效
+  weapons.gd               射击、命中与墙体特效
   ui_manager.gd            HUD 逻辑：日志、遥测、聊天、面板切换
   input_manager.gd         键盘 / 鼠标 / 触控输入
   minimap_control.gd       小地图绘制

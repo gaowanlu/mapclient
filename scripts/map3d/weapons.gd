@@ -1,4 +1,4 @@
-# weapons.gd — 射击/曳光/墙体火花/命中特效/伤害数字/子弹实体
+# weapons.gd — 射击/墙体火花/命中特效/伤害数字/子弹实体
 extends Node
 
 const Config = preload("res://scripts/map3d/config.gd")
@@ -15,11 +15,10 @@ var _scene_builder: Node
 ## UI 管理器 (用于日志输出)。由 orchestrator 注入。
 var _ui: Node
 
-var _tracers: Array = []       ## [{node, mat, life}]
 var _wall_impacts: Array = []  ## [{group, particles, velocities, life}]
 var _hit_effects: Array = []   ## [{group, particles, velocities, ring, life}]
 var _damage_numbers: Array = [] ## [{label, life, vy}]
-var _bullets: Dictionary = {} ## bulletId -> {mesh, trail, points, born}
+var _bullets: Dictionary = {} ## bulletId -> {mesh, born}
 
 ## 初始化, 由 orchestrator 注入依赖
 func init(scene: Node3D, state: Node, net: Node, scene_builder: Node, ui: Node) -> void:
@@ -92,26 +91,6 @@ func _process(delta: float) -> void:
 			dmg_to_remove.append(i)
 	for i in dmg_to_remove:
 		_damage_numbers.remove_at(i)
-
-	# 曳光线淡出 (0.8s 线性)
-	var tracer_to_remove: Array = []
-	for i in range(_tracers.size() - 1, -1, -1):
-		var tr: Dictionary = _tracers[i]
-		var node: MeshInstance3D = tr.get("node")
-		if node == null:
-			tracer_to_remove.append(i)
-			continue
-		var life: float = tr.get("life", 0.0)
-		life -= delta
-		tr["life"] = life
-		var mat: StandardMaterial3D = tr.get("mat")
-		if mat:
-			mat.albedo_color.a = clamp(life, 0.0, 0.8)
-		if life <= 0.0:
-			node.queue_free()
-			tracer_to_remove.append(i)
-	for i in tracer_to_remove:
-		_tracers.remove_at(i)
 
 	var impact_to_remove: Array = []
 	for i in range(_wall_impacts.size() - 1, -1, -1):
@@ -216,41 +195,15 @@ func shoot() -> void:
 	var origin: Vector3 = camera.global_position
 	var forward: Vector3 = dir
 	var hit_result: Dictionary = _raycast_obstacles(origin, forward, Config.SHOOT_DIST)
-	var muzzle: Node3D = _scene_builder.get_muzzle() if _scene_builder else null
-	var muzzle_pos: Vector3 = muzzle.global_position if muzzle else origin
 
 	if hit_result.get("hit", false):
 		var hit_point: Vector3 = hit_result["point"]
-		create_tracer(muzzle_pos, hit_point)
 		create_wall_impact(hit_point.x, hit_point.y, hit_point.z)
-	else:
-		var end: Vector3 = origin + forward * 120.0
-		create_tracer(muzzle_pos, end)
 
 ## 准星后坐力反馈: 委托 ui_manager 的 Tween 动画 (scale 1.9→1, modulate.a 0.35→1, 0.14s)
 func _kick_crosshair() -> void:
 	if _ui and _ui.has_method("kick_crosshair"):
 		_ui.kick_crosshair()
-
-## 曳光线: 颜色 0xffee66, opacity 0.8, 0.8s 淡出
-func create_tracer(a: Vector3, b: Vector3) -> void:
-	var tracer_mesh := BoxMesh.new()
-	tracer_mesh.size = Vector3(0.01, 0.01, a.distance_to(b))
-	var tracer_mat := StandardMaterial3D.new()
-	tracer_mat.albedo_color = Color(1.0, 0.933, 0.4, 0.8)  # 0xffee66, opacity 0.8
-	tracer_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	tracer_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	var tracer := MeshInstance3D.new()
-	tracer.name = "Tracer"
-	tracer.mesh = tracer_mesh
-	tracer.material_override = tracer_mat
-	var mid: Vector3 = (a + b) / 2.0
-	tracer.position = mid
-	if (b - a).length() > 0.0:
-		tracer.look_at(b, Vector3.UP)
-	if _scene:
-		_scene.add_child(tracer)
-	_tracers.append({"node": tracer, "mat": tracer_mat, "life": 0.8})
 
 ## 子弹打在墙上的火花/碎屑: 7 个 Sphere (0.06) + 随机速度 (×3.2), 颜色 0xcfd8e4, 0.4s 淡出, 重力 -4
 func create_wall_impact(x: float, y: float, z: float) -> void:
@@ -348,7 +301,7 @@ func show_damage_number(x: float, y: float, z: float, dmg: int) -> void:
 		_scene.add_child(label)
 	_damage_numbers.append({"label": label, "life": 1.0, "vy": 2.0})
 
-## 创建子弹实体: Sphere (0.18) + 轨迹线, 颜色 0xffee44/0xffaa33
+## 创建子弹实体: Sphere (0.18), 颜色 0xffee44
 func create_bullet_mesh() -> Dictionary:
 	var mesh := MeshInstance3D.new()
 	var sphere := SphereMesh.new()
@@ -364,18 +317,7 @@ func create_bullet_mesh() -> Dictionary:
 	mesh.material_override = mat
 	mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
-	var trail := MeshInstance3D.new()
-	trail.name = "Trail"
-	var trail_mesh := BoxMesh.new()
-	trail_mesh.size = Vector3(0.02, 0.02, 1.0)
-	trail.mesh = trail_mesh
-	var trail_mat := StandardMaterial3D.new()
-	trail_mat.albedo_color = Color(1.0, 0.667, 0.2, 0.7)  # 0xffaa33, opacity 0.7
-	trail_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	trail_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	trail.material_override = trail_mat
-
-	return {"mesh": mesh, "trail": trail, "points": []}
+	return {"mesh": mesh}
 
 ## 处理子弹消息
 func handle_bullet(b: Dictionary) -> void:
@@ -388,12 +330,9 @@ func handle_bullet(b: Dictionary) -> void:
 		_bullets[bullet_id] = bm
 		if _scene:
 			_scene.add_child(bm["mesh"])
-			_scene.add_child(bm["trail"])
 
 	var bl: Dictionary = _bullets[bullet_id]
 	var mesh: MeshInstance3D = bl.get("mesh")
-	var trail: MeshInstance3D = bl.get("trail")
-	var points: Array = bl.get("points", [])
 
 	# 注意: b.x/y/z 已转换为本地坐标 (由 game_main.gd 的坐标转换处理)
 	var pos := Vector3(
@@ -404,22 +343,6 @@ func handle_bullet(b: Dictionary) -> void:
 	if mesh:
 		mesh.position = pos
 
-	points.append(pos)
-	if points.size() > 20:
-		points.remove_at(0)
-	bl["points"] = points
-	if trail:
-		if points.size() >= 2:
-			var start: Vector3 = points[0]
-			var end: Vector3 = points[points.size() - 1]
-			trail.position = (start + end) / 2.0
-			var dir: Vector3 = end - start
-			if dir.length() > 0.0:
-				trail.look_at(end, Vector3.UP)
-				var trail_mesh: BoxMesh = trail.mesh as BoxMesh
-				if trail_mesh:
-					trail_mesh.size.z = max(0.1, dir.length())
-
 	bl["born"] = Time.get_ticks_msec()
 
 ## 清除子弹实体
@@ -428,11 +351,8 @@ func cleanup_bullet(id: String) -> void:
 		return
 	var bl: Dictionary = _bullets[id]
 	var mesh: MeshInstance3D = bl.get("mesh")
-	var trail: MeshInstance3D = bl.get("trail")
 	if mesh:
 		mesh.queue_free()
-	if trail:
-		trail.queue_free()
 	_bullets.erase(id)
 
 ## 射线-AABB 相交测试 (slab method), 返回最近命中点

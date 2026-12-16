@@ -731,7 +731,7 @@ func _on_message_shoot(_cmd: int, payload: PackedByteArray) -> void:
 
 ## 子弹实体 (其他玩家视野中的子弹球)
 ## 自己的子弹: 服务器从眼睛前1m(身体半径)处生成, 第一人称下正好在准星/射线起点,
-## 渲染子弹球会在屏幕中心留一个残留黄球; 自己的射击已有曳光线+命中特效, 不再画球
+## 渲染子弹球会在屏幕中心留一个残留黄球; 自己的射击已有命中特效, 不再画球
 func _on_message_bullet(_cmd: int, payload: PackedByteArray) -> void:
 	var data := _decode_message(payload, "ProtoCSMap3DNotifyBullet")
 	if data.is_empty():
