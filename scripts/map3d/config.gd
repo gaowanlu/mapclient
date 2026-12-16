@@ -29,7 +29,7 @@ const RTT_INTERVAL := 2500    ## RTT 探测间隔 (ms)
 const INPUT_SEND_INTERVAL := 80 ## 输入发送间隔 (ms)
 
 # ---- 调试 ----
-const DEBUG_LOG := true        ## 调试日志开关 (true=输出详细日志, false=静默运行)
+const DEBUG_LOG := false        ## 调试日志开关 (true=输出详细日志, false=静默运行)
 
 # ---- 协议 ----
 const ERR_CLIENT_VERSION_MISMATCH := 1006

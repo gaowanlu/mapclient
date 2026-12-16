@@ -544,6 +544,8 @@ func create_player_mesh(is_self: bool, pid: String) -> Dictionary:
 
 	if _scene:
 		_scene.add_child(group)
-		group.position = _to_world(Vector3.ZERO)
+		# 场景使用本地坐标 (x/z 已减去地图中心), 初始位置为本机原点;
+		# 远端玩家的实际位置由状态同步的 target_pos 驱动。
+		group.position = Vector3.ZERO
 
 	return {"group": group, "mesh": body_mesh, "label": label}

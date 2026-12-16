@@ -56,8 +56,8 @@ var store := {
 	"obstacles": [],          ## 参与碰撞的 AABB 盒
 	"obstacleMeshes": [],     ## 参与射线检测的网格 (射击/遮挡)
 	"mapMeshes": [],           ## 地图网格 (重建地图时清理)
-	# 坐标校准
-	"coordOffset": { "x": 0.0, "z": 0.0 },
+	# 坐标校准 (y 为服务器地面绝对高度, 本地以地面为 0)
+	"coordOffset": { "x": 0.0, "y": 0.0, "z": 0.0 },
 	# 输入 (触控摇杆/下蹲; 键盘按键改为在 player_controller 中直接轮询 Input.is_key_pressed)
 	"stick": { "x": 0.0, "y": 0.0 },
 	"crouch": { "on": false },
@@ -74,12 +74,13 @@ var store := {
 
 ## 坐标校准 — 服务器以地图中心 (500000,500000) 为绝对坐标基准; 客户端收到后平移到本地原点,
 ## 使人物出生点落在建筑地图中心 (0,0)。仅在检测到绝对坐标时启用, 兼容本地坐标服务器。
+## y 同样减去服务器地面绝对高度, 本地地面为 0。
 func loc(v: Dictionary) -> Dictionary:
 	if session.offsetReady:
-		var coord_offset = store.get("coordOffset", {"x": 0.0, "z": 0.0})
+		var coord_offset = store.get("coordOffset", {"x": 0.0, "y": 0.0, "z": 0.0})
 		return {
 			"x": v.get("x", 0.0) - coord_offset.x,
-			"y": v.get("y", 0.0),
+			"y": v.get("y", 0.0) - coord_offset.get("y", 0.0),
 			"z": v.get("z", 0.0) - coord_offset.z,
 		}
 	return {

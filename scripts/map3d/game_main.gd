@@ -425,22 +425,26 @@ func _on_message_init_data(_cmd: int, payload: PackedByteArray) -> void:
 	# 首次收到位置时检测坐标基准: 服务器返回绝对坐标(约 500000)则建立本地偏移。
 	# 注意: 玩家可能出生在环状防重叠偏移点上(不等于地图中心), 此处只是临时锚点,
 	# MAP_DATA 下发地图中心绝对坐标后会重新校准并平移已放置的位置。
+	# y 锚点取出生点高度(= 服务器地面绝对高度), 本地地面即 0; 服务器 y 不按 MAP_DATA_SCALE 缩放。
 	var world_x: float = float(data.get("x", 0))
+	var world_y: float = float(data.get("y", 0))
 	var world_z: float = float(data.get("z", 0))
 
 	if not _state.session.get("offsetReady", false) and (abs(world_x) > 10000 or abs(world_z) > 10000):
-		var coord_offset = _state.store.get("coordOffset", {"x": 0.0, "z": 0.0})
+		var coord_offset = _state.store.get("coordOffset", {"x": 0.0, "y": 0.0, "z": 0.0})
 		coord_offset.x = world_x
+		coord_offset.y = world_y
 		coord_offset.z = world_z
 		_state.store["coordOffset"] = coord_offset
 		_state.session["offsetReady"] = true
 		if _ui:
-			_ui.log("✓ 坐标预校准(出生点锚点): (" + str(world_x) + "," + str(world_z) + ")→(0,0), 等待地图中心精确校准")
+			_ui.log("✓ 坐标预校准(出生点锚点): (" + str(world_x) + "," + str(world_y) + "," + str(world_z) + ")→(0,0,0), 等待地图中心精确校准")
 
+	var coord_offset_now = _state.store.get("coordOffset", {"x": 0.0, "y": 0.0, "z": 0.0})
 	var local_pos = _state.store.get("localPos", Vector3.ZERO)
-	local_pos.x = world_x - _state.store.get("coordOffset", {"x": 0.0}).x
-	local_pos.y = float(data.get("y", 0)) / Config.MAP_DATA_SCALE
-	local_pos.z = world_z - _state.store.get("coordOffset", {"z": 0.0}).z
+	local_pos.x = world_x - coord_offset_now.get("x", 0.0)
+	local_pos.y = world_y - coord_offset_now.get("y", 0.0)
+	local_pos.z = world_z - coord_offset_now.get("z", 0.0)
 	_state.store["localPos"] = local_pos
 
 	var server_pos = _state.store.get("serverPos", Vector3.ZERO)
@@ -475,118 +479,107 @@ func _on_message_state_data(_cmd: int, payload: PackedByteArray) -> void:
 	if data.is_empty():
 		return
 
+	# players 是 repeated ProtoMap3DPlayerPayload, 解码后为消息对象数组,
+	# 字段必须通过 get_<name>() 读取 (消息对象内部 data 以 tag 整数为键, 用字段名下标取不到值)。
 	var players_data = data.get("players", [])
-	var local_player_id = _my_id()
-	var server_pos = _state.store.get("serverPos", Vector3.ZERO)
+	var local_player_id := _my_id()
+	var players: Dictionary = _state.store.get("players", {})
+	var offset_ready: bool = _state.session.get("offsetReady", false)
+	var coord_offset: Dictionary = _state.store.get("coordOffset", {"x": 0.0, "y": 0.0, "z": 0.0})
 
 	if _ui:
 		_ui.update_online(players_data.size())
 
+	var current_ids := []
 	for p in players_data:
-		var player_id = ""
-		var world_x = 0.0
-		var world_y = 0.0
-		var world_z = 0.0
-		var hp = 200
-		var max_hp = 200
-		
-		if p is Dictionary:
-			player_id = str(p.get("userId", ""))
-			world_x = float(p.get("x", 0))
-			world_y = float(p.get("y", 0))
-			world_z = float(p.get("z", 0))
-			hp = int(p.get("hp", 200))
-			max_hp = int(p.get("maxHp", 200))
-		else:
-			var player_data = p.get("data") if p.has_method("get") else {}
-			if player_data.has("userId"):
-				player_id = str(player_data["userId"].field.value)
-			if player_data.has("x"):
-				world_x = float(player_data["x"].field.value)
-			if player_data.has("y"):
-				world_y = float(player_data["y"].field.value)
-			if player_data.has("z"):
-				world_z = float(player_data["z"].field.value)
-			if player_data.has("hp"):
-				hp = int(player_data["hp"].field.value)
-			if player_data.has("maxHp"):
-				max_hp = int(player_data["maxHp"].field.value)
-		
-		var pid = player_id
+		var pd := _player_payload_to_dict(p)
+		var pid := str(pd.get("userId", ""))
+		if pid.is_empty():
+			continue
+		current_ids.append(pid)
 
-		var local_x = world_x
-		var local_y = world_y
-		var local_z = world_z
-		if _state.session.get("offsetReady", false):
-			var coord_offset = _state.store.get("coordOffset", {"x": 0.0, "z": 0.0})
-			local_x = world_x - coord_offset.x
-			local_z = world_z - coord_offset.z
+		var world_x := float(pd.get("x", 0))
+		var world_y := float(pd.get("y", 0))
+		var world_z := float(pd.get("z", 0))
+		var hp := int(pd.get("hp", 200))
+		var max_hp := int(pd.get("maxHp", 200))
 
-		var is_local = (pid == local_player_id)
+		# 服务器绝对坐标 → 本地坐标 (x/z 减去地图中心, y 减去地面绝对高度)
+		var local_pos := Vector3(world_x, world_y, world_z)
+		if offset_ready:
+			local_pos.x = world_x - float(coord_offset.get("x", 0.0))
+			local_pos.y = world_y - float(coord_offset.get("y", 0.0))
+			local_pos.z = world_z - float(coord_offset.get("z", 0.0))
+
+		var is_local := pid == local_player_id
+
+		# 服务器只下发视野内玩家; 本地玩家模型也可能尚未创建 (例如 INIT_DATA 丢失)。
+		if not players.has(pid):
+			if _player_controller == null:
+				continue
+			var new_pm: Dictionary = _player_controller.create_player_mesh(is_local, pid)
+			players[pid] = new_pm
+			# 首次出现直接落到同步位置, 避免从原点滑过来/闪现。
+			var new_group = new_pm.get("group")
+			if new_group and is_instance_valid(new_group):
+				new_group.position = local_pos
 
 		if is_local:
-			server_pos = Vector3(local_x, local_y, local_z)
-			_state.store["serverPos"] = server_pos
+			# 本地玩家: serverPos 用于服务器权威校正; 位置本身由本地预测推进。
+			_state.store["serverPos"] = local_pos
 
-			var old_hp = int(_state.session.get("myHp", 0))
-			var new_hp = hp
-			var new_max_hp = max_hp
-			_state.session["myHp"] = new_hp
-			_state.session["myMaxHp"] = new_max_hp
+			var old_hp := int(_state.session.get("myHp", 0))
+			_state.session["myHp"] = hp
+			_state.session["myMaxHp"] = max_hp
 
 			if _ui:
 				_ui.update_hp_ui()
 
-			if old_hp > 0 and new_hp == 0:
+			if old_hp > 0 and hp == 0:
 				_state.session["deaths"] = int(_state.session.get("deaths", 0)) + 1
 				if _ui:
 					_ui.killfeed("你已阵亡")
 		else:
-			var players = _state.store.get("players", {})
-			if not players.has(pid):
-				if _player_controller:
-					var pm = _player_controller.create_player_mesh(false, pid)
-					players[pid] = pm
-					_state.store["players"] = players
+			var pm: Dictionary = players[pid]
+			pm["target_pos"] = local_pos
 
-			if players.has(pid):
-				var pm = players[pid]
-				pm["target_pos"] = Vector3(local_x, local_y, local_z)
+			var old_hp := int(pm.get("hp", 0))
+			pm["hp"] = hp
+			pm["max_hp"] = max_hp
 
-				var old_hp = int(pm.get("hp", 0))
-				var new_hp = hp
-				pm["hp"] = new_hp
-				pm["max_hp"] = max_hp
+			if old_hp > 0 and hp == 0:
+				_state.session["kills"] = int(_state.session.get("kills", 0)) + 1
+				if _ui:
+					_ui.killfeed("你击杀了 " + pid)
 
-				if old_hp > 0 and new_hp == 0:
-					_state.session["kills"] = int(_state.session.get("kills", 0)) + 1
-					if _ui:
-						_ui.killfeed("你击杀了 " + pid)
+	_state.store["players"] = players
 
-	var current_ids := []
-	for p in players_data:
-		var pid = ""
-		if p is Dictionary:
-			pid = str(p.get("userId", ""))
-		else:
-			var player_data = p.get("data") if p.has_method("get") else {}
-			if player_data.has("userId"):
-				pid = str(player_data["userId"].field.value)
-		if not pid.is_empty():
-			current_ids.append(pid)
-
-	var players = _state.store.get("players", {})
+	# 服务器只同步视野内玩家, 不在列表中的其他玩家即离开视野/离开地图。
 	var to_remove := []
 	for pid in players.keys():
 		if not current_ids.has(pid) and pid != local_player_id:
 			to_remove.append(pid)
 
 	for pid in to_remove:
-		var pm = players[pid]
+		var pm: Dictionary = players[pid]
 		if pm.get("group") and is_instance_valid(pm["group"]):
 			pm["group"].queue_free()
 		players.erase(pid)
 	_state.store["players"] = players
+
+## 状态同步中的单个玩家条目 → 字段字典 (兼容 protobuf 消息对象与普通字典)。
+## ProtoMap3DPlayerPayload 的 data 字典以 tag 整数为键, 必须通过 get_<field>() 取字段值。
+func _player_payload_to_dict(p) -> Dictionary:
+	if p is Dictionary:
+		return p
+	var result := {}
+	if p == null:
+		return result
+	for field in ["userId", "x", "y", "z", "vX", "vY", "vZ", "lastSeq", "lastClientTime", "hp", "maxHp"]:
+		var getter := "get_" + str(field)
+		if p.has_method(getter):
+			result[field] = p.call(getter)
+	return result
 
 func _my_id() -> String:
 	return str(_state.session.get("selfId", ""))
@@ -686,13 +679,14 @@ func _on_message_sleep(_cmd: int, payload: PackedByteArray) -> void:
 			var world_z: float = float(data.get("z", 0))
 			var local_pos = _state.store.get("localPos", Vector3.ZERO)
 			if _state.session.get("offsetReady", false):
-				var coord_offset = _state.store.get("coordOffset", {"x": 0.0, "z": 0.0})
+				var coord_offset = _state.store.get("coordOffset", {"x": 0.0, "y": 0.0, "z": 0.0})
 				local_pos.x = world_x - coord_offset.x
+				local_pos.y = world_y - coord_offset.get("y", 0.0)
 				local_pos.z = world_z - coord_offset.z
 			else:
 				local_pos.x = world_x
+				local_pos.y = world_y
 				local_pos.z = world_z
-			local_pos.y = world_y
 			_state.store["localPos"] = local_pos
 			_state.store["serverPos"] = local_pos
 			var vel_y = _state.store.get("velY", {"v": 0.0})
@@ -713,11 +707,11 @@ func _on_message_sleep(_cmd: int, payload: PackedByteArray) -> void:
 			if _ui:
 				_ui.update_sleep_ui(false)
 
-## 坐标转换: 服务器绝对坐标 → 本地坐标
+## 坐标转换: 服务器绝对坐标 → 本地坐标 (y 减去地面绝对高度)
 func _loc(x: float, y: float, z: float) -> Vector3:
 	if _state.session.get("offsetReady", false):
-		var coord_offset = _state.store.get("coordOffset", {"x": 0.0, "z": 0.0})
-		return Vector3(x - coord_offset.x, y, z - coord_offset.z)
+		var coord_offset = _state.store.get("coordOffset", {"x": 0.0, "y": 0.0, "z": 0.0})
+		return Vector3(x - coord_offset.x, y - coord_offset.get("y", 0.0), z - coord_offset.z)
 	return Vector3(x, y, z)
 
 ## 射击结果
