@@ -14,6 +14,21 @@ A **Godot 4.x (GDScript)** project — a 3D client for "MapSvr". There is no web
 
 If the `godot_ai` MCP server is currently successfully connected, **prefer using the MCP to interact with Godot** (running scenes, querying the editor, etc.) over invoking the Godot binary directly.
 
+## Debugging the running client
+
+To drive a running game (connect → login → enter map → play) see `docs/agent_debugging.md`
+for the full playbook. Key gotchas verified in practice:
+
+- **Mouse/keyboard injection coordinates are in window physical space** (e.g. 1852×854),
+  while `get_ui_elements()` / `get_global_rect()` report **canvas space** (1280×720,
+  stretch `canvas_items`). Convert with `S = win_h/720`, `OX = (win_w - 1280*S)/2`,
+  `win = canvas*S + (OX, 0)` — injecting raw canvas coords clicks empty space.
+- Read live state via `editor_manage` → `game_eval` (e.g. `State.session`,
+  `TelemetryBar/.../ConnState` label text, `ConsolePanel/.../LogEdit.text`).
+- Code mode has no `setTimeout`; create waits with repeated MCP calls.
+- After entering the map the mouse is captured (`MOUSE_MODE_CAPTURED`); press `Esc`
+  to release it before clicking console/panels.
+
 ## Running & verifying
 
 There is **no CI, linter, or test runner**. Verify changes by running the project or a single scene:
