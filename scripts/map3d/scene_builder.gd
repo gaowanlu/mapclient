@@ -46,6 +46,12 @@ const GRID_HELPER_DIVISIONS := 80
 const VIEWMODEL_OFFSET := Vector3(0.18, -0.18, 0)  # 枪在屏幕右下的位置
 const MUZZLE_OFFSET := Vector3(0, 0.02, -0.9)      # 枪口位置 (特效起点)
 
+# ---- 视角模型手臂参数 (第一人称持枪手臂) ----
+const ARM_UPPER_LEN := 0.30   # 上臂长
+const ARM_FORE_LEN := 0.27   # 前臂长
+const ARM_HAND_LEN := 0.10   # 手长
+const ARM_RADIUS := 0.052    # 手臂半径
+
 # ---- 提灯参数 ----
 const TORCH_RANGE := 30.0  # 提灯照射距离
 
@@ -278,7 +284,7 @@ func _build_camera_rig() -> void:
 
 	_camera.rotation = Vector3(0, 0, 0)  # 初始朝向 -Z (地图中心方向)
 
-# ---- 视角模型 (枪) ----
+# ---- 视角模型 (枪 + 持枪手臂) ----
 func _build_view_model() -> void:
 	_view_model = Node3D.new()
 	_view_model.name = "ViewModel"
@@ -296,11 +302,84 @@ func _build_view_model() -> void:
 	else:
 		push_warning("[scene_builder] AK-47 模型未找到: " + model_path)
 
+	# --- 持枪手臂 (右/左): 从画面下缘伸向握把/护木, 营造"真人持枪"感 ---
+	_view_model.add_child(_build_view_arm(true))   # 右臂 (握把)
+	_view_model.add_child(_build_view_arm(false))  # 左臂 (护木)
+
 	# --- Muzzle (枪口节点, 特效起点) ---
 	_muzzle = Node3D.new()
 	_muzzle.name = "Muzzle"
 	_muzzle.position = MUZZLE_OFFSET
 	_view_model.add_child(_muzzle)
+
+## 构建一条第一人称视角手臂 (肩→上臂→肘→前臂→腕→手), 挂载到视角模型。
+## is_right: true=右臂 (握把侧), false=左臂 (护木侧)。
+## 手臂从画面下缘伸入, 经肘部弯曲指向枪身, 手部位置对应握把/护木。
+func _build_view_arm(is_right: bool) -> Node3D:
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.35, 0.38, 0.27)  # 作战服 (橄榄绿)
+	mat.roughness = 0.85
+
+	var glove_mat := StandardMaterial3D.new()
+	glove_mat.albedo_color = Color(0.15, 0.13, 0.11)  # 手套 (深棕黑)
+	glove_mat.roughness = 0.7
+
+	var side := 1.0 if is_right else -1.0
+
+	# 手臂根节点: 位于肩部 (画面下缘外侧), 旋转使手臂指向枪身
+	var root := Node3D.new()
+	root.name = "ViewArm" + ("R" if is_right else "L")
+	# 肩部位置: 下方偏外, 略靠前; 旋转: 手臂向前上方指向枪
+	root.position = Vector3(side * 0.32, -0.42, 0.18)
+	root.rotation = Vector3(-0.9, side * 0.25, side * -0.2)
+
+	# 上臂 (从肩指向肘)
+	var upper := _make_arm_cylinder(ARM_UPPER_LEN, mat)
+	upper.position = Vector3(0, -ARM_UPPER_LEN * 0.5, 0)
+	root.add_child(upper)
+
+	# 肘关节
+	var elbow := Node3D.new()
+	elbow.name = "Elbow"
+	elbow.position = Vector3(0, -ARM_UPPER_LEN, 0)
+	# 肘部弯曲: 前臂向内收向枪身
+	elbow.rotation = Vector3(-0.5, 0, side * 0.3)
+	root.add_child(elbow)
+
+	# 前臂 (从肘指向腕)
+	var forearm := _make_arm_cylinder(ARM_FORE_LEN, mat)
+	forearm.position = Vector3(0, -ARM_FORE_LEN * 0.5, 0)
+	elbow.add_child(forearm)
+
+	# 腕关节
+	var wrist := Node3D.new()
+	wrist.name = "Wrist"
+	wrist.position = Vector3(0, -ARM_FORE_LEN, 0)
+	elbow.add_child(wrist)
+
+	# 手 (手套): 握住枪身
+	var hand := MeshInstance3D.new()
+	var hand_mesh := BoxMesh.new()
+	hand_mesh.size = Vector3(0.07, ARM_HAND_LEN, 0.06)
+	hand.mesh = hand_mesh
+	hand.material_override = glove_mat
+	hand.position = Vector3(0, -ARM_HAND_LEN * 0.5, 0)
+	wrist.add_child(hand)
+
+	return root
+
+## 构建一段手臂圆柱 (沿 local -Y 延伸)
+func _make_arm_cylinder(length: float, mat: Material) -> MeshInstance3D:
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = ARM_RADIUS
+	cyl.bottom_radius = ARM_RADIUS * 0.85
+	cyl.height = length
+	cyl.radial_segments = 10
+	var inst := MeshInstance3D.new()
+	inst.mesh = cyl
+	inst.material_override = mat
+	inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return inst
 
 # ---- 提灯 ----
 func _build_torch() -> void:

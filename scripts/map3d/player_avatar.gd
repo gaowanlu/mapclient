@@ -1,0 +1,484 @@
+extends RefCounted
+# player_avatar.gd — 程序化角色模型: 写实士兵 (头盔/战术背心/作战服/护具/靴/手套)
+# + 关节层级 rig + 双手持枪姿势 + 程序化动画 (跑/走/跳/落地/待机呼吸)。
+#
+# 构建管线: 所有部件均为代码生成的基元网格 (胶囊/球/盒/圆台), 通过关节节点层级挂载,
+# 动画由控制器每帧驱动关节旋转/位移 (跑动循环/跳跃/落地/待机呼吸), 全部经指数平滑过渡。
+#
+# 坐标约定: 角色朝 -Z (Godot 前方), Y 向上; 关节节点位于肢体根部 (pivot),
+# 网格沿 -Y 悬挂, 保证旋转轴在关节处。
+
+const Config = preload("res://scripts/map3d/config.gd")
+const Motion = preload("res://scripts/map3d/motion.gd")
+
+# ---- 人体比例 (米, 参考成年男性士兵) ----
+const PELVIS_Y := 0.98          # 骨盆高度 (根节点到骨盆)
+const TORSO_H := 0.58           # 躯干高度 (骨盆→颈根)
+const NECK_H := 0.09            # 颈高
+const HEAD_R := 0.115           # 头部半径
+const SHOULDER_W := 0.46        # 肩宽 (两肩中心距)
+const UPPER_ARM_LEN := 0.30    # 上臂长
+const FOREARM_LEN := 0.27      # 前臂长
+const HAND_LEN := 0.10          # 手长
+const THIGH_LEN := 0.42        # 大腿长
+const SHIN_LEN := 0.40         # 小腿长
+const FOOT_H := 0.09            # 靴高
+const FOOT_LEN := 0.26          # 靴长
+
+# ---- 动画参数 ----
+const IDLE_BREATH_AMP := 0.012     # 呼吸起伏幅度 (米)
+const IDLE_BREATH_FREQ := 0.35    # 呼吸频率 (Hz)
+const IDLE_SWAY_AMP := 0.018      # 待机重心摇摆幅度 (弧度)
+const RUN_CYCLE_FREQ := 2.4       # 跑步周期频率 (Hz, 满速)
+const RUN_HIP_SWING := 0.62      # 跑步髋摆幅 (弧度)
+const RUN_KNEE_BEND := 0.95      # 跑步后摆屈膝幅度
+const RUN_TORSO_LEAN := 0.14    # 跑步前倾角 (弧度)
+const RUN_BOB_AMP := 0.040       # 跑步垂直起伏幅度 (米)
+const JUMP_TUCK := 0.50          # 跳跃抱膝髋屈幅度 (弧度)
+const JUMP_KNEE := 1.10          # 跳跃屈膝幅度 (弧度)
+const FALL_POSE := 0.30          # 下落伸腿幅度 (弧度)
+const GUN_AIM_PITCH := -0.10    # 持枪俯仰 (低指向)
+
+# ---- 关节引用键 ----
+const _JOINT_KEYS := [
+	"pelvis", "chest", "neck", "head",
+	"left_shoulder", "left_elbow", "left_wrist",
+	"right_shoulder", "right_elbow", "right_wrist",
+	"left_hip", "left_knee", "left_ankle",
+	"right_hip", "right_knee", "right_ankle",
+]
+
+static func _make_mat(color: Color, roughness := 0.8, metallic := 0.0) -> StandardMaterial3D:
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = color
+	mat.roughness = roughness
+	mat.metallic = metallic
+	return mat
+
+# ---------------------------------------------------------------------------
+# 公共 API
+# ---------------------------------------------------------------------------
+
+## 创建完整角色模型。返回 {group, rig, mesh, label}。
+## group: 根节点 (位置/朝向由控制器驱动); rig: 关节引用字典 (动画驱动)。
+static func build(is_self: bool, pid: String) -> Dictionary:
+	var root := Node3D.new()
+	root.name = "Player_" + pid
+
+	var mats := _build_materials(is_self)
+	var rig := {}
+
+	# ---- 骨盆/腰部 ----
+	var pelvis := Node3D.new()
+	pelvis.name = "Pelvis"
+	pelvis.position = Vector3(0, PELVIS_Y, 0)
+	root.add_child(pelvis)
+	rig["pelvis"] = pelvis
+
+	var pelvis_mesh := _make_box_mesh("PelvisMesh", 0.34, 0.20, 0.22, mats["uniform"])
+	pelvis_mesh.position = Vector3(0, 0.02, 0)
+	pelvis.add_child(pelvis_mesh)
+
+	var belt_mesh := _make_box_mesh("BeltMesh", 0.36, 0.05, 0.24, mats["strap"])
+	belt_mesh.position = Vector3(0, 0.12, 0)
+	pelvis.add_child(belt_mesh)
+
+	# ---- 胸廓 ----
+	var chest := Node3D.new()
+	chest.name = "Chest"
+	chest.position = Vector3(0, 0.12, 0)
+	pelvis.add_child(chest)
+	rig["chest"] = chest
+
+	var torso_mesh := _make_torso_mesh(mats["uniform"])
+	torso_mesh.position = Vector3(0, TORSO_H * 0.5, 0)
+	chest.add_child(torso_mesh)
+
+	var vest := _make_vest(mats)
+	chest.add_child(vest)
+
+	var pouch_front := _make_box_mesh("PouchFrontMesh", 0.16, 0.12, 0.06, mats["pouch"])
+	pouch_front.position = Vector3(0, 0.20, -0.15)
+	chest.add_child(pouch_front)
+	var pouch_back := _make_box_mesh("PouchBackMesh", 0.18, 0.14, 0.06, mats["pouch"])
+	pouch_back.position = Vector3(0, 0.18, 0.15)
+	chest.add_child(pouch_back)
+
+	# ---- 颈/头 ----
+	var neck := Node3D.new()
+	neck.name = "Neck"
+	neck.position = Vector3(0, TORSO_H, 0)
+	chest.add_child(neck)
+	rig["neck"] = neck
+
+	var neck_mesh := _make_cyl_mesh("NeckMesh", 0.055, NECK_H, mats["skin"], 10)
+	neck_mesh.position = Vector3(0, NECK_H * 0.5, 0)
+	neck.add_child(neck_mesh)
+
+	var head := Node3D.new()
+	head.name = "Head"
+	head.position = Vector3(0, NECK_H, 0)
+	neck.add_child(head)
+	rig["head"] = head
+	_build_head(head, mats)
+
+	# ---- 手臂 (肩→肘→腕) ----
+	_build_arm(chest, mats, "Left", rig)
+	_build_arm(chest, mats, "Right", rig)
+
+	# ---- 腿 (髋→膝→踝) ----
+	_build_leg(pelvis, mats, "Left", rig)
+	_build_leg(pelvis, mats, "Right", rig)
+
+	# ---- 武器 (挂在右手腕, 跟随手臂动画) ----
+	var gun := _build_gun()
+	rig["right_wrist"].add_child(gun)
+
+	# ---- 名字标签 ----
+	var label := Label3D.new()
+	label.text = pid
+	label.font_size = 32
+	label.pixel_size = 0.005
+	label.position = Vector3(0, 2.35, 0)
+	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	label.no_depth_test = true
+	label.fixed_size = false
+	root.add_child(label)
+
+	if is_self:
+		root.visible = false
+
+	return {"group": root, "rig": rig, "mesh": torso_mesh, "label": label}
+
+## 每帧驱动动画。state 参数:
+##   speed_norm: 移动速度归一化 (0=静止, 1=满速)
+##   on_ground: 是否在地面
+##   vel_y: 垂直速度 (米/秒, 向上为正)
+##   time: 累计时间 (秒, 用于周期动画)
+##   delta: 帧时长 (秒)
+static func animate(rig: Dictionary, state: Dictionary, delta: float) -> void:
+	var speed: float = clampf(float(state.get("speed_norm", 0.0)), 0.0, 1.0)
+	var on_ground: bool = bool(state.get("on_ground", true))
+	var vel_y: float = float(state.get("vel_y", 0.0))
+	var time: float = float(state.get("time", 0.0))
+
+	# ---- 目标姿态 (跑步周期 / 跳跃 / 落地 / 待机) ----
+	var target := {}
+	for key in _JOINT_KEYS:
+		target[key] = {"rx": 0.0, "ry": 0.0, "rz": 0.0, "pos_y": 0.0}
+
+	if speed > 0.02:
+		# ---- 跑/走周期: 髋摆 + 屈膝 + 躯干前倾 + 垂直起伏 ----
+		var phase := time * RUN_CYCLE_FREQ * TAU
+		var swing := sin(phase)
+		var swing2 := sin(phase + PI)  # 反相 (对侧腿)
+
+		# 髋: 前后摆 (绕 X 轴), 对侧腿反相
+		target["left_hip"]["rx"] = swing * RUN_HIP_SWING * speed
+		target["right_hip"]["rx"] = swing2 * RUN_HIP_SWING * speed
+		# 膝: 后摆时屈膝 (摆动相), 前摆时伸展 (支撑相)
+		target["left_knee"]["rx"] = maxf(0.0, -swing) * RUN_KNEE_BEND * speed
+		target["right_knee"]["rx"] = maxf(0.0, -swing2) * RUN_KNEE_BEND * speed
+		# 踝: 蹬地/回勾
+		target["left_ankle"]["rx"] = -swing * 0.25 * speed
+		target["right_ankle"]["rx"] = -swing2 * 0.25 * speed
+		# 躯干前倾 + 反扭 (跑步时躯干轻微反向旋转)
+		target["chest"]["rx"] = RUN_TORSO_LEAN * speed
+		target["chest"]["ry"] = -swing * 0.08 * speed
+		# 头: 稳定朝向 (抵消躯干旋转)
+		target["head"]["rx"] = -RUN_TORSO_LEAN * 0.5 * speed
+		# 手臂: 持枪姿势微摆 (跑步时身体起伏带动)
+		target["left_shoulder"]["rz"] = 0.10 + swing2 * 0.06 * speed
+		target["right_shoulder"]["rz"] = -0.10 + swing * 0.06 * speed
+		# 垂直起伏
+		target["pelvis"]["pos_y"] = abs(sin(phase)) * RUN_BOB_AMP * speed
+	else:
+		# ---- 待机: 呼吸 + 重心摇摆 ----
+		var breath := sin(time * IDLE_BREATH_FREQ * TAU)
+		target["chest"]["rx"] = breath * 0.02
+		target["pelvis"]["pos_y"] = breath * IDLE_BREATH_AMP
+		target["head"]["rx"] = sin(time * 0.23 * TAU) * IDLE_SWAY_AMP
+		target["neck"]["rz"] = sin(time * 0.17 * TAU) * IDLE_SWAY_AMP * 0.5
+
+	if not on_ground:
+		# ---- 空中: 抱膝 (上升) / 伸腿 (下落) ----
+		if vel_y > 0.0:
+			# 上升: 大腿上提 + 屈膝 (跳跃 pose)
+			target["left_hip"]["rx"] = -JUMP_TUCK
+			target["right_hip"]["rx"] = -JUMP_TUCK
+			target["left_knee"]["rx"] = JUMP_KNEE
+			target["right_knee"]["rx"] = JUMP_KNEE
+			target["left_ankle"]["rx"] = 0.3
+			target["right_ankle"]["rx"] = 0.3
+		else:
+			# 下落: 大腿前伸 + 膝微屈 (落地准备)
+			target["left_hip"]["rx"] = FALL_POSE
+			target["right_hip"]["rx"] = FALL_POSE
+			target["left_knee"]["rx"] = 0.4
+			target["right_knee"]["rx"] = 0.4
+			target["left_ankle"]["rx"] = -0.2
+			target["right_ankle"]["rx"] = -0.2
+
+	# ---- 指数平滑逼近目标姿态 (帧率无关, 消除抖动) ----
+	var rate := 14.0
+	for key in _JOINT_KEYS:
+		var node: Node3D = rig.get(key)
+		if node == null:
+			continue
+		var t: Dictionary = target[key]
+		node.rotation.x = Motion.smooth(node.rotation.x, float(t["rx"]), rate, delta)
+		node.rotation.y = Motion.smooth(node.rotation.y, float(t["ry"]), rate, delta)
+		node.rotation.z = Motion.smooth(node.rotation.z, float(t["rz"]), rate, delta)
+		if key == "pelvis":
+			node.position.y = PELVIS_Y + float(t["pos_y"])
+
+# ---------------------------------------------------------------------------
+# 材质
+# ---------------------------------------------------------------------------
+static func _build_materials(is_self: bool) -> Dictionary:
+	var mats := {}
+	mats["skin"] = _make_mat(Color(0.87, 0.68, 0.53), 0.75)           # 肤色
+	var uniform_color := Color(0.35, 0.38, 0.27) if not is_self else Color(0.28, 0.33, 0.24)
+	mats["uniform"] = _make_mat(uniform_color, 0.85)                    # 作战服 (橄榄绿)
+	mats["uniform_dark"] = _make_mat(uniform_color.darkened(0.25), 0.85) # 袖口/裤脚
+	mats["vest"] = _make_mat(Color(0.22, 0.25, 0.18), 0.8)              # 战术背心 (深橄榄)
+	mats["pouch"] = _make_mat(Color(0.28, 0.30, 0.22), 0.82)            # 腰包
+	mats["boot"] = _make_mat(Color(0.12, 0.10, 0.08), 0.6)              # 作战靴 (深棕黑)
+	mats["glove"] = _make_mat(Color(0.15, 0.13, 0.11), 0.7)             # 手套
+	mats["helmet"] = _make_mat(Color(0.25, 0.27, 0.20), 0.55)           # 头盔
+	mats["strap"] = _make_mat(Color(0.18, 0.16, 0.12), 0.75)            # 装具带
+	# 队伍标识: 本地=绿, 他人=蓝 (臂章)
+	var team_color := Color(0.12, 0.78, 0.35) if is_self else Color(0.15, 0.45, 0.9)
+	mats["team"] = _make_mat(team_color, 0.6)
+	return mats
+
+# ---------------------------------------------------------------------------
+# 网格构建 helpers
+# ---------------------------------------------------------------------------
+static func _make_box_mesh(name: String, w: float, h: float, d: float, mat: Material) -> MeshInstance3D:
+	var mesh := BoxMesh.new()
+	mesh.size = Vector3(w, h, d)
+	var inst := MeshInstance3D.new()
+	inst.name = name
+	inst.mesh = mesh
+	inst.material_override = mat
+	inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	return inst
+
+static func _make_cyl_mesh(name: String, radius: float, height: float, mat: Material, segs := 12) -> MeshInstance3D:
+	var mesh := CylinderMesh.new()
+	mesh.top_radius = radius
+	mesh.bottom_radius = radius
+	mesh.height = height
+	mesh.radial_segments = segs
+	var inst := MeshInstance3D.new()
+	inst.name = name
+	inst.mesh = mesh
+	inst.material_override = mat
+	inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	return inst
+
+static func _make_sphere_mesh(name: String, radius: float, mat: Material, segs := 12, rings := 8) -> MeshInstance3D:
+	var mesh := SphereMesh.new()
+	mesh.radius = radius
+	mesh.height = radius * 2.0
+	mesh.radial_segments = segs
+	mesh.rings = rings
+	var inst := MeshInstance3D.new()
+	inst.name = name
+	inst.mesh = mesh
+	inst.material_override = mat
+	inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	return inst
+
+## 躯干: 下宽上窄圆台 (腰→胸)
+static func _make_torso_mesh(mat: Material) -> MeshInstance3D:
+	var mesh := CylinderMesh.new()
+	mesh.top_radius = 0.19
+	mesh.bottom_radius = 0.16
+	mesh.height = TORSO_H
+	mesh.radial_segments = 12
+	var inst := MeshInstance3D.new()
+	inst.name = "TorsoMesh"
+	inst.mesh = mesh
+	inst.material_override = mat
+	inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	return inst
+
+## 战术背心: 前胸/后背护板 + 侧围 + 肩带
+static func _make_vest(mats: Dictionary) -> Node3D:
+	var vest := Node3D.new()
+	vest.name = "Vest"
+
+	var front := _make_box_mesh("VestFront", 0.30, 0.34, 0.05, mats["vest"])
+	front.position = Vector3(0, 0.32, -0.13)
+	vest.add_child(front)
+
+	var back := _make_box_mesh("VestBack", 0.32, 0.36, 0.05, mats["vest"])
+	back.position = Vector3(0, 0.34, 0.13)
+	vest.add_child(back)
+
+	for side in [-1.0, 1.0]:
+		var side_mesh := _make_box_mesh("VestSide" + str(int(side)), 0.05, 0.30, 0.22, mats["vest"])
+		side_mesh.position = Vector3(side * 0.17, 0.32, 0)
+		vest.add_child(side_mesh)
+
+		# 肩带 (连接背心与前胸板)
+		var strap := _make_box_mesh("VestStrap" + str(int(side)), 0.055, 0.035, 0.24, mats["strap"])
+		strap.position = Vector3(side * 0.11, 0.50, 0)
+		vest.add_child(strap)
+	return vest
+
+## 头部: 头颅 + 面部 (眼/鼻/耳) + 头盔 + 护目镜带 + 队伍臂章
+static func _build_head(head: Node3D, mats: Dictionary) -> void:
+	var skull := _make_sphere_mesh("Skull", HEAD_R, mats["skin"], 14, 10)
+	skull.position = Vector3(0, HEAD_R, 0)
+	head.add_child(skull)
+
+	var face_mat := _make_mat(Color(0.1, 0.08, 0.06), 0.5)
+	var eye_l := _make_sphere_mesh("EyeL", 0.018, face_mat, 8, 6)
+	eye_l.position = Vector3(-0.045, HEAD_R + 0.02, -0.095)
+	head.add_child(eye_l)
+	var eye_r := _make_sphere_mesh("EyeR", 0.018, face_mat, 8, 6)
+	eye_r.position = Vector3(0.045, HEAD_R + 0.02, -0.095)
+	head.add_child(eye_r)
+
+	var nose := _make_box_mesh("Nose", 0.03, 0.05, 0.04, mats["skin"])
+	nose.position = Vector3(0, HEAD_R - 0.015, -0.105)
+	head.add_child(nose)
+
+	for side in [-1.0, 1.0]:
+		var ear := _make_sphere_mesh("Ear" + str(int(side)), 0.025, mats["skin"], 8, 6)
+		ear.position = Vector3(side * (HEAD_R - 0.01), HEAD_R, 0)
+		head.add_child(ear)
+
+	# 作战头盔 (半球 + 护目镜带)
+	var helmet := _make_sphere_mesh("Helmet", HEAD_R + 0.028, mats["helmet"], 14, 8)
+	helmet.position = Vector3(0, HEAD_R + 0.030, 0.012)
+	helmet.scale = Vector3(1.0, 0.80, 1.05)
+	head.add_child(helmet)
+
+	var goggle_strap := _make_box_mesh("GoggleStrap", 0.245, 0.032, 0.245, mats["strap"])
+	goggle_strap.position = Vector3(0, HEAD_R + 0.055, 0)
+	head.add_child(goggle_strap)
+
+	# 队伍臂章 (左上臂)
+	var patch := _make_box_mesh("TeamPatch", 0.05, 0.06, 0.012, mats["team"])
+	patch.position = Vector3(-0.235, 0.02, 0)
+	head.add_child(patch)
+
+## 手臂: 肩→上臂→肘→前臂→腕→手 (手套)。同时写入 rig 引用。
+static func _build_arm(chest: Node3D, mats: Dictionary, side_name: String, rig: Dictionary) -> void:
+	var side := -1.0 if side_name == "Left" else 1.0
+
+	var shoulder := Node3D.new()
+	shoulder.name = side_name + "Shoulder"
+	shoulder.position = Vector3(side * SHOULDER_W * 0.5, TORSO_H - 0.05, 0)
+	chest.add_child(shoulder)
+	rig[side_name.to_lower() + "_shoulder"] = shoulder
+
+	var upper_mesh := _make_cyl_mesh(side_name + "UpperArmMesh", 0.055, UPPER_ARM_LEN, mats["uniform"], 10)
+	upper_mesh.position = Vector3(0, -UPPER_ARM_LEN * 0.5, 0)
+	shoulder.add_child(upper_mesh)
+
+	var elbow := Node3D.new()
+	elbow.name = side_name + "Elbow"
+	elbow.position = Vector3(0, -UPPER_ARM_LEN, 0)
+	shoulder.add_child(elbow)
+	rig[side_name.to_lower() + "_elbow"] = elbow
+
+	var elbow_ball := _make_sphere_mesh(side_name + "ElbowBall", 0.055, mats["uniform_dark"], 10, 8)
+	elbow.add_child(elbow_ball)
+
+	var forearm := Node3D.new()
+	forearm.name = side_name + "Forearm"
+	forearm.position = Vector3(0, -0.02, 0)
+	elbow.add_child(forearm)
+
+	var forearm_mesh := _make_cyl_mesh(side_name + "ForearmMesh", 0.048, FOREARM_LEN, mats["uniform"], 10)
+	forearm_mesh.position = Vector3(0, -FOREARM_LEN * 0.5, 0)
+	forearm.add_child(forearm_mesh)
+
+	var wrist := Node3D.new()
+	wrist.name = side_name + "Wrist"
+	wrist.position = Vector3(0, -FOREARM_LEN, 0)
+	forearm.add_child(wrist)
+	rig[side_name.to_lower() + "_wrist"] = wrist
+
+	var hand := _make_box_mesh(side_name + "HandMesh", 0.07, HAND_LEN, 0.05, mats["glove"])
+	hand.position = Vector3(0, -HAND_LEN * 0.5, 0)
+	wrist.add_child(hand)
+
+## 腿: 髋→大腿→膝→小腿→踝→靴。同时写入 rig 引用。
+static func _build_leg(pelvis: Node3D, mats: Dictionary, side_name: String, rig: Dictionary) -> void:
+	var side := -1.0 if side_name == "Left" else 1.0
+
+	var hip := Node3D.new()
+	hip.name = side_name + "Hip"
+	hip.position = Vector3(side * 0.11, 0, 0)
+	pelvis.add_child(hip)
+	rig[side_name.to_lower() + "_hip"] = hip
+
+	var thigh_mesh := _make_cyl_mesh(side_name + "ThighMesh", 0.075, THIGH_LEN, mats["uniform"], 10)
+	thigh_mesh.position = Vector3(0, -THIGH_LEN * 0.5, 0)
+	hip.add_child(thigh_mesh)
+
+	var knee := Node3D.new()
+	knee.name = side_name + "Knee"
+	knee.position = Vector3(0, -THIGH_LEN, 0)
+	hip.add_child(knee)
+	rig[side_name.to_lower() + "_knee"] = knee
+
+	var knee_ball := _make_sphere_mesh(side_name + "KneeBall", 0.065, mats["uniform_dark"], 10, 8)
+	knee.add_child(knee_ball)
+
+	var shin := Node3D.new()
+	shin.name = side_name + "Shin"
+	shin.position = Vector3(0, -0.02, 0)
+	knee.add_child(shin)
+
+	var shin_mesh := _make_cyl_mesh(side_name + "ShinMesh", 0.058, SHIN_LEN, mats["uniform"], 10)
+	shin_mesh.position = Vector3(0, -SHIN_LEN * 0.5, 0)
+	shin.add_child(shin_mesh)
+
+	var ankle := Node3D.new()
+	ankle.name = side_name + "Ankle"
+	ankle.position = Vector3(0, -SHIN_LEN, 0)
+	shin.add_child(ankle)
+	rig[side_name.to_lower() + "_ankle"] = ankle
+
+	var boot_shaft := _make_cyl_mesh(side_name + "BootShaftMesh", 0.062, FOOT_H, mats["boot"], 10)
+	boot_shaft.position = Vector3(0, -FOOT_H * 0.5, 0)
+	ankle.add_child(boot_shaft)
+
+	var boot_sole := _make_box_mesh(side_name + "BootSoleMesh", 0.09, 0.05, FOOT_LEN, mats["boot"])
+	boot_sole.position = Vector3(0, -FOOT_H - 0.02, -0.045)
+	ankle.add_child(boot_sole)
+
+## 武器: 加载 AK-47 GLB (缩放 0.55), 挂在右手腕, 低指向姿势
+static func _build_gun() -> Node3D:
+	var gun := Node3D.new()
+	gun.name = "Gun"
+
+	var model_path := "res://assets/weapons/ak47.glb"
+	var model_loaded := false
+	if ResourceLoader.exists(model_path):
+		var model_res: Resource = load(model_path)
+		if model_res is PackedScene:
+			var packed: PackedScene = model_res
+			var gun_model: Node = packed.instantiate()
+			gun_model.name = "GunModel"
+			gun_model.scale = Vector3(0.55, 0.55, 0.55)
+			gun.add_child(gun_model)
+			model_loaded = true
+	if not model_loaded:
+		push_warning("[player_avatar] AK-47 模型未找到: " + model_path)
+		var gun_mat := _make_mat(Color(0.13, 0.15, 0.19), 0.5, 0.6)
+		var gun_box := _make_box_mesh("GunBox", 0.12, 0.14, 0.5, gun_mat)
+		gun.add_child(gun_box)
+
+	# 持枪姿势: 枪身略偏右, 枪口朝前下方 (低指向)
+	gun.rotation = Vector3(GUN_AIM_PITCH, 0.30, 0.10)
+	gun.position = Vector3(0.03, -0.05, -0.12)
+
+	return gun

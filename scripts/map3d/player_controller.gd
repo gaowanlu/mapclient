@@ -10,6 +10,7 @@ extends Node
 const Config = preload("res://scripts/map3d/config.gd")
 const ProtoCmdScript = preload("res://scripts/proto_res/proto_cmd.gd")
 const Motion = preload("res://scripts/map3d/motion.gd")
+const PlayerAvatar = preload("res://scripts/map3d/player_avatar.gd")
 
 var _scene: Node3D
 var _state: Node
@@ -33,6 +34,8 @@ var _fov_extra := 0.0           ## 速度附加 FOV (平滑值)
 
 # ---- 远端玩家快照缓冲 (userId -> SnapshotBuffer) ----
 var _remote_buffers: Dictionary = {}
+# ---- 远端玩家动画状态 (userId -> {prev_pos, prev_time}) ----
+var _remote_anim: Dictionary = {}
 
 func init(scene: Node3D, state: Node, net: Node, scene_builder: Node, ui: Node, world_builder: Node = null) -> void:
 	_scene = scene
@@ -360,6 +363,7 @@ func _update_player_models_delta(delta: float) -> void:
 			stale.append(uid)
 	for uid in stale:
 		_remote_buffers.erase(uid)
+		_remote_anim.erase(uid)
 
 	for uid in players.keys():
 		if uid == my_id:
@@ -402,6 +406,9 @@ func _update_player_models_delta(delta: float) -> void:
 			var target_rot := atan2(move_dir.x, move_dir.z)
 			group.rotation.y = Motion.smooth_angle(group.rotation.y, target_rot, 12.0, delta)
 
+		# ---- 动画驱动: 从快照差分推导移动状态, 驱动骨骼动画 ----
+		_update_remote_avatar_anim(uid, pm, interp_pos, now, delta)
+
 		# 墙体遮挡: 视线被建筑挡住时隐藏敌人, 防止"隔墙透视"
 		if camera:
 			var eye_pos = camera.global_position
@@ -412,6 +419,43 @@ func _update_player_models_delta(delta: float) -> void:
 			if target_dist > 0.5:
 				var wall_hits = _ray_intersects_obstacles(eye_pos, direction, target_dist - 0.2)
 				group.visible = not wall_hits
+
+## 远端玩家动画: 从快照位置差分推导速度/着地状态, 驱动程序化骨骼动画。
+## 速度归一化到 MOVE_SPEED (0=静止, 1=满速); 着地判定基于 y 相对地面阈值。
+func _update_remote_avatar_anim(uid: String, pm: Dictionary, interp_pos: Vector3, now: float, delta: float) -> void:
+	var anim: Dictionary = _remote_anim.get(uid, {})
+	if anim.is_empty():
+		anim = {"prev_pos": interp_pos, "prev_time": now, "speed": 0.0, "vel_y": 0.0}
+		_remote_anim[uid] = anim
+
+	var dt: float = now - float(anim.get("prev_time", now))
+	if dt <= 0.0:
+		dt = 1.0 / 60.0
+
+	var prev_pos: Vector3 = anim.get("prev_pos", interp_pos)
+	var vel: Vector3 = (interp_pos - prev_pos) / dt
+	var h_speed: float = Vector2(vel.x, vel.z).length()
+	var speed_norm: float = clampf(h_speed / Config.MOVE_SPEED, 0.0, 1.0)
+	var vel_y: float = vel.y
+
+	# 速度平滑 (消除快照差分的高频抖动)
+	var smooth_speed: float = Motion.smooth(float(anim.get("speed", 0.0)), speed_norm, 10.0, delta)
+	var smooth_vel_y: float = Motion.smooth(float(anim.get("vel_y", 0.0)), vel_y, 10.0, delta)
+	anim["speed"] = smooth_speed
+	anim["vel_y"] = smooth_vel_y
+	anim["prev_pos"] = interp_pos
+	anim["prev_time"] = now
+
+	var on_ground: bool = interp_pos.y <= 0.15
+	var rig: Dictionary = pm.get("rig", {})
+	if rig.is_empty():
+		return
+	PlayerAvatar.animate(rig, {
+		"speed_norm": smooth_speed,
+		"on_ground": on_ground,
+		"vel_y": smooth_vel_y,
+		"time": now,
+	}, delta)
 
 func _send_input_to_server() -> void:
 	if _state == null:
@@ -544,141 +588,14 @@ func _ray_intersects_obstacles(from: Vector3, dir: Vector3, max_dist: float) -> 
 	return false
 
 func create_player_mesh(is_self: bool, pid: String) -> Dictionary:
-	var group := Node3D.new()
-	group.name = "Player_" + pid
+	# 构建程序化角色模型 (写实士兵 + 关节 rig + 双手持枪), 动画由 _update_player_models_delta 驱动
+	var result := PlayerAvatar.build(is_self, pid)
+	var group: Node3D = result.get("group")
 
-	var body_mesh := MeshInstance3D.new()
-	var capsule := CapsuleMesh.new()
-	capsule.radius = 0.5
-	capsule.height = 1.0
-	body_mesh.mesh = capsule
-	var body_mat := StandardMaterial3D.new()
-	body_mat.albedo_color = Color(0.125, 0.788, 0.588) if is_self else Color(0.227, 0.627, 1.0)
-	body_mat.emission = Color(0.039, 0.302, 0.227) if is_self else Color(0.102, 0.314, 0.502)
-	body_mat.emission_energy_multiplier = 0.25
-	body_mat.roughness = 0.6
-	body_mesh.material_override = body_mat
-	body_mesh.position = Vector3(0, 1.1, 0)
-	body_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-	group.add_child(body_mesh)
-
-	var head_mesh := MeshInstance3D.new()
-	var sphere := SphereMesh.new()
-	sphere.radius = 0.35
-	sphere.height = 0.7
-	head_mesh.mesh = sphere
-	var head_mat := StandardMaterial3D.new()
-	head_mat.albedo_color = Color(0.941, 0.753, 0.565)
-	head_mat.roughness = 0.7
-	head_mesh.material_override = head_mat
-	head_mesh.position = Vector3(0, 2.0, 0)
-	head_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-	group.add_child(head_mesh)
-
-	var eye_mat := StandardMaterial3D.new()
-	eye_mat.albedo_color = Color(0.067, 0.067, 0.067)
-	var left_eye := MeshInstance3D.new()
-	var eye_sphere := SphereMesh.new()
-	eye_sphere.radius = 0.05
-	eye_sphere.height = 0.1
-	left_eye.mesh = eye_sphere
-	left_eye.material_override = eye_mat
-	left_eye.position = Vector3(-0.12, 2.05, 0.3)
-	group.add_child(left_eye)
-
-	var right_eye := MeshInstance3D.new()
-	right_eye.mesh = eye_sphere
-	right_eye.material_override = eye_mat
-	right_eye.position = Vector3(0.12, 2.05, 0.3)
-	group.add_child(right_eye)
-
-	var arm_mat := StandardMaterial3D.new()
-	arm_mat.albedo_color = Color(0.086, 0.6, 0.439) if is_self else Color(0.165, 0.478, 0.816)
-	arm_mat.roughness = 0.6
-	var left_arm := MeshInstance3D.new()
-	var arm_capsule := CapsuleMesh.new()
-	arm_capsule.radius = 0.15
-	arm_capsule.height = 0.8
-	left_arm.mesh = arm_capsule
-	left_arm.material_override = arm_mat
-	left_arm.position = Vector3(-0.65, 1.2, 0)
-	left_arm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-	group.add_child(left_arm)
-
-	var right_arm := MeshInstance3D.new()
-	right_arm.mesh = arm_capsule
-	right_arm.material_override = arm_mat
-	right_arm.position = Vector3(0.65, 1.2, 0)
-	right_arm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-	group.add_child(right_arm)
-
-	var leg_mat := StandardMaterial3D.new()
-	leg_mat.albedo_color = Color(0.102, 0.145, 0.251)
-	leg_mat.roughness = 0.7
-	var left_leg := MeshInstance3D.new()
-	var leg_capsule := CapsuleMesh.new()
-	leg_capsule.radius = 0.18
-	leg_capsule.height = 0.7
-	left_leg.mesh = leg_capsule
-	left_leg.material_override = leg_mat
-	left_leg.position = Vector3(-0.22, 0.45, 0)
-	left_leg.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-	group.add_child(left_leg)
-
-	var right_leg := MeshInstance3D.new()
-	right_leg.mesh = leg_capsule
-	right_leg.material_override = leg_mat
-	right_leg.position = Vector3(0.22, 0.45, 0)
-	right_leg.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-	group.add_child(right_leg)
-
-	var gun_mat := StandardMaterial3D.new()
-	gun_mat.albedo_color = Color(0.133, 0.157, 0.192)
-	gun_mat.metallic = 0.6
-	gun_mat.roughness = 0.5
-
-	# --- 加载 AK-47 模型 (GLB) 替代方块 ---
-	var model_path := "res://assets/weapons/ak47.glb"
-	var model_loaded := false
-	if ResourceLoader.exists(model_path):
-		var model_res: Resource = load(model_path)
-		if model_res is PackedScene:
-			var packed: PackedScene = model_res
-			var gun_model: Node = packed.instantiate()
-			gun_model.name = "GunModel"
-			# 调整模型大小以匹配第三人称视角 (原模型 ~0.9m, 缩放到 ~0.5m)
-			gun_model.scale = Vector3(0.55, 0.55, 0.55)
-			gun_model.position = Vector3(0.5, 1.2, -0.25)
-			group.add_child(gun_model)
-			model_loaded = true
-	if not model_loaded:
-		push_warning("[player_controller] AK-47 模型未找到: " + model_path)
-		# 回退到方块
-		var gun_mesh := MeshInstance3D.new()
-		var gun_box := BoxMesh.new()
-		gun_box.size = Vector3(0.12, 0.14, 0.5)
-		gun_mesh.mesh = gun_box
-		gun_mesh.material_override = gun_mat
-		gun_mesh.position = Vector3(0.5, 1.2, -0.25)
-		group.add_child(gun_mesh)
-
-	var label := Label3D.new()
-	label.text = pid
-	label.font_size = 32
-	label.pixel_size = 0.005
-	label.position = Vector3(0, 2.6, 0)
-	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	label.no_depth_test = true
-	label.fixed_size = false
-	group.add_child(label)
-
-	if is_self:
-		group.visible = false
-
-	if _scene:
+	if _scene and group:
 		_scene.add_child(group)
 		# 场景使用本地坐标 (x/z 已减去地图中心), 初始位置为本机原点;
 		# 远端玩家的实际位置由状态同步的 target_pos 驱动。
 		group.position = Vector3.ZERO
 
-	return {"group": group, "mesh": body_mesh, "label": label}
+	return result
