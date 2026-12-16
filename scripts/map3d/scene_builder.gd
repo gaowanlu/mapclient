@@ -4,24 +4,30 @@ extends Node
 const Config = preload("res://scripts/map3d/config.gd")
 
 # ---- 颜色常量 ----
-const COLOR_BACKGROUND := Color(0x0a / 255.0, 0x13 / 255.0, 0x22 / 255.0)  # 0x0a1322
-const COLOR_FOG := Color(0x0a / 255.0, 0x13 / 255.0, 0x22 / 255.0)          # 0x0a1322
-const COLOR_SKY := Color(0x88 / 255.0, 0xaa / 255.0, 0xff / 255.0)          # 0x88aaff (环境光·天空色)
-const COLOR_GROUND_AMBIENT := Color(0x22 / 255.0, 0x33 / 255.0, 0x44 / 255.0)  # 0x223344 (环境光·地面色)
-const COLOR_SUN := Color(0xff / 255.0, 0xee / 255.0, 0xcc / 255.0)          # 0xffeecc (暖色主光)
-const COLOR_MOON := Color(0x5f / 255.0, 0x7f / 255.0, 0xb8 / 255.0)        # 0x5f7fb8 (冷色补光)
-const COLOR_TORCH := Color(0xff / 255.0, 0xc9 / 255.0, 0x8a / 255.0)        # 0xffc98a (提灯)
+# 背景/雾效 (用于环境光)
+const COLOR_BACKGROUND := Color(0.55, 0.72, 0.92)  # 0x8cb8eb (白天天空: 浅蓝白)
+const COLOR_FOG := Color(0.65, 0.75, 0.85)          # 0xa6c0d9 (雾效: 淡蓝灰)
+# 天空渐变 (用于程序化天空材质)
+const COLOR_SKY_TOP := Color(0.12, 0.32, 0.72)          # 天顶: 深蓝
+const COLOR_SKY_HORIZON := Color(0.55, 0.72, 0.92)       # 地平线: 浅蓝白
+const COLOR_SKY_GROUND := Color(0.35, 0.42, 0.35)         # 地面反射: 灰绿
+const COLOR_SKY := Color(0x88 / 255.0, 0xaa / 255.0, 0xff / 255.0)  # 0x88aaff (环境光·天空色, 兼容旧代码)
+const COLOR_GROUND_AMBIENT := Color(0x22 / 255.0, 0x33 / 255.0, 0x44 / 255.0)  # 0x223344 (环境光·地面色, 兼容旧代码)
+# 光照颜色
+const COLOR_SUN := Color(0xff / 255.0, 0xf5 / 255.0, 0xe8 / 255.0)  # 0xfff5e8 (白天阳光: 微暖白)
+const COLOR_MOON := Color(0x5f / 255.0, 0x7f / 255.0, 0xb8 / 255.0)  # 0x5f7fb8 (冷色补光, 兼容旧代码)
+const COLOR_TORCH := Color(0xff / 255.0, 0xc9 / 255.0, 0x8a / 255.0)  # 0xffc98a (提灯)
 const COLOR_GRID_MAIN := Color(0x1a / 255.0, 0x3a / 255.0, 0x5c / 255.0)   # 0x1a3a5c (网格主线)
 const COLOR_GRID_SUB := Color(0x0f / 255.0, 0x24 / 255.0, 0x3f / 255.0)    # 0x0f243f (网格辅线)
 const COLOR_GROUND_BASE := Color(0x0e / 255.0, 0x1a / 255.0, 0x2e / 255.0) # #0e1a2e (地面底色)
 const COLOR_GROUND_LINE := Color(0x1a / 255.0, 0x2f / 255.0, 0x4e / 255.0) # #1a2f4e (地面网格线)
 
-# ---- 光照强度 (Godot 光照单位为物理单位, 数值需视觉调参) ----
-const LIGHT_HEMI_ENERGY := 0.7 * PI
-const LIGHT_SUN_ENERGY := 1.0 * PI
-const LIGHT_MOON_ENERGY := 0.35 * PI
-const LIGHT_AMBIENT_ENERGY := 0.25 * PI
-const LIGHT_TORCH_ENERGY := 17.5  # 提灯 (暖色点光源)
+# ---- 光照强度 (白天场景) ----
+const LIGHT_HEMI_ENERGY := 0.5 * PI   # 半球光: 蓝灰 (天空光)
+const LIGHT_SUN_ENERGY := 1.3 * PI   # 太阳: 明亮的白天阳光
+const LIGHT_MOON_ENERGY := 0.05 * PI # 月亮: 大幅减弱 (白天不该有月亮光)
+const LIGHT_AMBIENT_ENERGY := 0.3 * PI # 环境光: 蓝灰 (天空光)
+const LIGHT_TORCH_ENERGY := 17.5    # 提灯 (暖色点光源, 保留用于暗处)
 
 # ---- 相机参数 ----
 const CAMERA_FOV := 78.0
@@ -83,13 +89,52 @@ func _ready() -> void:
 	_build_view_model()
 	_build_torch()
 
-# ---- 环境: 背景色 / 雾效 / ACES tone mapping ----
+# ---- 环境: 程序化天空 / 雾效 / ACES tone mapping ----
+var _sky_material: ProceduralSkyMaterial
+var _sky_dome: MeshInstance3D
+
 func _build_environment() -> void:
 	var env := Environment.new()
-	env.background_mode = Environment.BGMode.BG_COLOR
-	env.background_color = COLOR_BACKGROUND
 
-	# 雾效: 线性深度雾 (80 → 400)
+	# 天空材质: 白天渐变 (天顶深蓝 → 地平线浅蓝白)
+	_sky_material = ProceduralSkyMaterial.new()
+	_sky_material.sky_top_color = COLOR_SKY_TOP
+	_sky_material.sky_horizon_color = COLOR_SKY_HORIZON
+	_sky_material.ground_bottom_color = COLOR_SKY_GROUND
+	_sky_material.ground_horizon_color = COLOR_SKY_HORIZON
+	_sky_material.sky_curve = 0.15
+	_sky_material.ground_curve = 0.15
+	_sky_material.sky_energy_multiplier = 1.2
+	_sky_material.ground_energy_multiplier = 1.2
+	_sky_material.sun_angle_max = 30.0
+	_sky_material.sun_curve = 0.15
+	_sky_material.use_debanding = true
+
+	# 天空穹顶: 大球体, 跟随相机
+	var sky_mesh := SphereMesh.new()
+	sky_mesh.radius = 1000.0
+	sky_mesh.height = 2000.0
+	sky_mesh.radial_segments = 64
+	sky_mesh.rings = 32
+
+	_sky_dome = MeshInstance3D.new()
+	_sky_dome.name = "SkyDome"
+	_sky_dome.mesh = sky_mesh
+	_sky_dome.material_override = _sky_material
+	_sky_dome.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_sky_dome)
+
+	# 环境光: 从天空采样 (白天: 蓝色环境光)
+	# ambient_light_source: 0=DISABLED, 1=ENABLED, 2=BG, 3=SCENE
+	env.ambient_light_source = 2  # 2 = BG (从背景/天空采样)
+	env.ambient_light_color = COLOR_SKY_HORIZON
+	env.ambient_light_energy = 1.0
+	env.ambient_light_sky_contribution = 0.7
+
+	# 反射光: 2 = BG (从背景/天空采样)
+	env.reflected_light_source = 2
+
+	# 雾效: 大气散射 (淡蓝灰, 远山朦胧感)
 	env.fog_enabled = true
 	env.fog_mode = Environment.FogMode.FOG_MODE_DEPTH
 	env.fog_light_color = COLOR_FOG
@@ -280,6 +325,10 @@ func _process(_delta: float) -> void:
 				var new_aspect := vp_size.x / vp_size.y
 				# Godot 的 Camera3D aspect 由 viewport 自动处理, 无需手动更新 (留作扩展点)。
 				pass
+
+	# 天空穹顶跟随相机 (只跟随位置, 不跟随旋转)
+	if _sky_dome and _camera:
+		_sky_dome.global_position = _camera.global_position
 
 	# 提灯跟随相机
 	if _torch and _torch.visible:
