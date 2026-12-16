@@ -29,15 +29,17 @@ const FOOT_LEN := 0.26          # 靴长
 const IDLE_BREATH_AMP := 0.012     # 呼吸起伏幅度 (米)
 const IDLE_BREATH_FREQ := 0.35    # 呼吸频率 (Hz)
 const IDLE_SWAY_AMP := 0.018      # 待机重心摇摆幅度 (弧度)
-const RUN_CYCLE_FREQ := 2.4       # 跑步周期频率 (Hz, 满速)
-const RUN_HIP_SWING := 0.62      # 跑步髋摆幅 (弧度)
-const RUN_KNEE_BEND := 0.95      # 跑步后摆屈膝幅度
-const RUN_TORSO_LEAN := 0.14    # 跑步前倾角 (弧度)
-const RUN_BOB_AMP := 0.040       # 跑步垂直起伏幅度 (米)
+const RUN_CYCLE_FREQ := 3.2       # 跑步周期频率 (Hz, 满速) - 增加频率让动作更快
+const RUN_HIP_SWING := 0.85      # 跑步髋摆幅 (弧度) - 大幅增加让抬腿更明显
+const RUN_KNEE_BEND := 1.25      # 跑步后摆屈膝幅度 - 增加让膝盖弯曲更明显
+const RUN_TORSO_LEAN := 0.20    # 跑步前倾角 (弧度) - 增加让前倾更明显
+const RUN_BOB_AMP := 0.060       # 跑步垂直起伏幅度 (米) - 增加让上下起伏更明显
 const JUMP_TUCK := 0.50          # 跳跃抱膝髋屈幅度 (弧度)
 const JUMP_KNEE := 1.10          # 跳跃屈膝幅度 (弧度)
 const FALL_POSE := 0.30          # 下落伸腿幅度 (弧度)
-const GUN_AIM_PITCH := -0.10    # 持枪俯仰 (低指向)
+const GUN_AIM_PITCH := 0.15      # 持枪俯仰 (平举瞄准) - 改为正角度让枪抬起
+const GUN_AIM_YAW := 0.0         # 持枪偏航 (正对前方)
+const GUN_RAISE_HEIGHT := 0.12  # 持枪高度 (米) - 新增: 让枪举起在胸前
 
 # ---- 关节引用键 ----
 const _JOINT_KEYS := [
@@ -180,25 +182,42 @@ static func animate(rig: Dictionary, state: Dictionary, delta: float) -> void:
 		target["left_knee"]["rx"] = maxf(0.0, -swing) * RUN_KNEE_BEND * speed
 		target["right_knee"]["rx"] = maxf(0.0, -swing2) * RUN_KNEE_BEND * speed
 		# 踝: 蹬地/回勾
-		target["left_ankle"]["rx"] = -swing * 0.25 * speed
-		target["right_ankle"]["rx"] = -swing2 * 0.25 * speed
+		target["left_ankle"]["rx"] = -swing * 0.35 * speed
+		target["right_ankle"]["rx"] = -swing2 * 0.35 * speed
 		# 躯干前倾 + 反扭 (跑步时躯干轻微反向旋转)
 		target["chest"]["rx"] = RUN_TORSO_LEAN * speed
-		target["chest"]["ry"] = -swing * 0.08 * speed
+		target["chest"]["ry"] = -swing * 0.12 * speed
 		# 头: 稳定朝向 (抵消躯干旋转)
 		target["head"]["rx"] = -RUN_TORSO_LEAN * 0.5 * speed
-		# 手臂: 持枪姿势微摆 (跑步时身体起伏带动)
-		target["left_shoulder"]["rz"] = 0.10 + swing2 * 0.06 * speed
-		target["right_shoulder"]["rz"] = -0.10 + swing * 0.06 * speed
+		# 手臂: 持枪姿势 (肩上抬/肘弯曲), 跑步时身体起伏带动微摆
+		target["left_shoulder"]["rx"] = -0.8
+		target["left_shoulder"]["ry"] = -0.3
+		target["left_shoulder"]["rz"] = 0.0 + swing2 * 0.08 * speed
+		target["right_shoulder"]["rx"] = -0.8
+		target["right_shoulder"]["ry"] = 0.3
+		target["right_shoulder"]["rz"] = 0.0 + swing * 0.08 * speed
+		target["left_elbow"]["rx"] = -0.6
+		target["right_elbow"]["rx"] = -0.6
+		target["left_wrist"]["rx"] = 0.3
+		target["right_wrist"]["rx"] = 0.3
 		# 垂直起伏
 		target["pelvis"]["pos_y"] = abs(sin(phase)) * RUN_BOB_AMP * speed
 	else:
-		# ---- 待机: 呼吸 + 重心摇摆 ----
+		# ---- 待机: 呼吸 + 重心摇摆 + 持枪瞄准姿势 ----
 		var breath := sin(time * IDLE_BREATH_FREQ * TAU)
 		target["chest"]["rx"] = breath * 0.02
 		target["pelvis"]["pos_y"] = breath * IDLE_BREATH_AMP
 		target["head"]["rx"] = sin(time * 0.23 * TAU) * IDLE_SWAY_AMP
 		target["neck"]["rz"] = sin(time * 0.17 * TAU) * IDLE_SWAY_AMP * 0.5
+		# 手臂: 保持瞄准姿势
+		target["left_shoulder"]["rx"] = -0.8
+		target["left_shoulder"]["ry"] = -0.3
+		target["right_shoulder"]["rx"] = -0.8
+		target["right_shoulder"]["ry"] = 0.3
+		target["left_elbow"]["rx"] = -0.6
+		target["right_elbow"]["rx"] = -0.6
+		target["left_wrist"]["rx"] = 0.3
+		target["right_wrist"]["rx"] = 0.3
 
 	if not on_ground:
 		# ---- 空中: 抱膝 (上升) / 伸腿 (下落) ----
@@ -374,6 +393,8 @@ static func _build_arm(chest: Node3D, mats: Dictionary, side_name: String, rig: 
 	var shoulder := Node3D.new()
 	shoulder.name = side_name + "Shoulder"
 	shoulder.position = Vector3(side * SHOULDER_W * 0.5, TORSO_H - 0.05, 0)
+	# 默认瞄准姿势: 肩上抬 (手臂向前平举)
+	shoulder.rotation = Vector3(-0.8, side * 0.3, 0.0)
 	chest.add_child(shoulder)
 	rig[side_name.to_lower() + "_shoulder"] = shoulder
 
@@ -384,6 +405,8 @@ static func _build_arm(chest: Node3D, mats: Dictionary, side_name: String, rig: 
 	var elbow := Node3D.new()
 	elbow.name = side_name + "Elbow"
 	elbow.position = Vector3(0, -UPPER_ARM_LEN, 0)
+	# 默认瞄准姿势: 肘部弯曲 (前臂向上)
+	elbow.rotation = Vector3(-0.6, 0.0, 0.0)
 	shoulder.add_child(elbow)
 	rig[side_name.to_lower() + "_elbow"] = elbow
 
@@ -402,6 +425,8 @@ static func _build_arm(chest: Node3D, mats: Dictionary, side_name: String, rig: 
 	var wrist := Node3D.new()
 	wrist.name = side_name + "Wrist"
 	wrist.position = Vector3(0, -FOREARM_LEN, 0)
+	# 默认瞄准姿势: 手腕定位 (手握住枪)
+	wrist.rotation = Vector3(0.3, 0.0, 0.0)
 	forearm.add_child(wrist)
 	rig[side_name.to_lower() + "_wrist"] = wrist
 
@@ -477,8 +502,8 @@ static func _build_gun() -> Node3D:
 		var gun_box := _make_box_mesh("GunBox", 0.12, 0.14, 0.5, gun_mat)
 		gun.add_child(gun_box)
 
-	# 持枪姿势: 枪身略偏右, 枪口朝前下方 (低指向)
-	gun.rotation = Vector3(GUN_AIM_PITCH, 0.30, 0.10)
-	gun.position = Vector3(0.03, -0.05, -0.12)
+	# 持枪姿势: 双手持枪瞄准姿势 (枪身正对前方, 略低于视线, 举起在胸前)
+	gun.rotation = Vector3(GUN_AIM_PITCH, GUN_AIM_YAW, 0.0)
+	gun.position = Vector3(0.0, GUN_RAISE_HEIGHT, -0.15)
 
 	return gun

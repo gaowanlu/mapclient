@@ -420,14 +420,16 @@ func _update_player_models_delta(delta: float) -> void:
 				var wall_hits = _ray_intersects_obstacles(eye_pos, direction, target_dist - 0.2)
 				group.visible = not wall_hits
 
-## 远端玩家动画: 从快照位置差分推导速度/着地状态, 驱动程序化骨骼动画。
+## 远端玩家动画: 从原始位置差分直接推导速度/着地状态, 驱动程序化骨骼动画。
 ## 速度归一化到 MOVE_SPEED (0=静止, 1=满速); 着地判定基于 y 相对地面阈值。
+## 注意: 服务器只同步位置, 不同步"是否在移动", 因此必须从位置差分推导移动状态。
 func _update_remote_avatar_anim(uid: String, pm: Dictionary, interp_pos: Vector3, now: float, delta: float) -> void:
 	var anim: Dictionary = _remote_anim.get(uid, {})
 	if anim.is_empty():
 		anim = {"prev_pos": interp_pos, "prev_time": now, "speed": 0.0, "vel_y": 0.0}
 		_remote_anim[uid] = anim
 
+	# 从原始位置差分直接推导速度 (不经过额外平滑, 响应最快)
 	var dt: float = now - float(anim.get("prev_time", now))
 	if dt <= 0.0:
 		dt = 1.0 / 60.0
@@ -438,11 +440,8 @@ func _update_remote_avatar_anim(uid: String, pm: Dictionary, interp_pos: Vector3
 	var speed_norm: float = clampf(h_speed / Config.MOVE_SPEED, 0.0, 1.0)
 	var vel_y: float = vel.y
 
-	# 速度平滑 (消除快照差分的高频抖动)
-	var smooth_speed: float = Motion.smooth(float(anim.get("speed", 0.0)), speed_norm, 10.0, delta)
-	var smooth_vel_y: float = Motion.smooth(float(anim.get("vel_y", 0.0)), vel_y, 10.0, delta)
-	anim["speed"] = smooth_speed
-	anim["vel_y"] = smooth_vel_y
+	anim["speed"] = speed_norm
+	anim["vel_y"] = vel_y
 	anim["prev_pos"] = interp_pos
 	anim["prev_time"] = now
 
@@ -451,9 +450,9 @@ func _update_remote_avatar_anim(uid: String, pm: Dictionary, interp_pos: Vector3
 	if rig.is_empty():
 		return
 	PlayerAvatar.animate(rig, {
-		"speed_norm": smooth_speed,
+		"speed_norm": speed_norm,
 		"on_ground": on_ground,
-		"vel_y": smooth_vel_y,
+		"vel_y": vel_y,
 		"time": now,
 	}, delta)
 
