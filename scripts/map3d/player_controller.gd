@@ -636,13 +636,31 @@ func create_player_mesh(is_self: bool, pid: String) -> Dictionary:
 	gun_mat.albedo_color = Color(0.133, 0.157, 0.192)
 	gun_mat.metallic = 0.6
 	gun_mat.roughness = 0.5
-	var gun_mesh := MeshInstance3D.new()
-	var gun_box := BoxMesh.new()
-	gun_box.size = Vector3(0.12, 0.14, 0.5)
-	gun_mesh.mesh = gun_box
-	gun_mesh.material_override = gun_mat
-	gun_mesh.position = Vector3(0.5, 1.2, -0.25)
-	group.add_child(gun_mesh)
+
+	# --- 加载 AK-47 模型 (GLB) 替代方块 ---
+	var model_path := "res://assets/weapons/ak47.glb"
+	var model_loaded := false
+	if ResourceLoader.exists(model_path):
+		var model_res: Resource = load(model_path)
+		if model_res is PackedScene:
+			var packed: PackedScene = model_res
+			var gun_model: Node = packed.instantiate()
+			gun_model.name = "GunModel"
+			# 调整模型大小以匹配第三人称视角 (原模型 ~0.9m, 缩放到 ~0.5m)
+			gun_model.scale = Vector3(0.55, 0.55, 0.55)
+			gun_model.position = Vector3(0.5, 1.2, -0.25)
+			group.add_child(gun_model)
+			model_loaded = true
+	if not model_loaded:
+		push_warning("[player_controller] AK-47 模型未找到: " + model_path)
+		# 回退到方块
+		var gun_mesh := MeshInstance3D.new()
+		var gun_box := BoxMesh.new()
+		gun_box.size = Vector3(0.12, 0.14, 0.5)
+		gun_mesh.mesh = gun_box
+		gun_mesh.material_override = gun_mat
+		gun_mesh.position = Vector3(0.5, 1.2, -0.25)
+		group.add_child(gun_mesh)
 
 	var label := Label3D.new()
 	label.text = pid

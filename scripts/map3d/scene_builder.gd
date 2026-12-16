@@ -240,76 +240,16 @@ func _build_view_model() -> void:
 	_view_model.position = VIEWMODEL_OFFSET
 	_camera.add_child(_view_model)
 
-	# --- 材质 ---
-	var gun_mat := StandardMaterial3D.new()
-	gun_mat.albedo_color = Color(0x22 / 255.0, 0x28 / 255.0, 0x31 / 255.0)
-	gun_mat.roughness = 0.5
-	gun_mat.metallic = 0.7
-
-	var gun_mat2 := StandardMaterial3D.new()
-	gun_mat2.albedo_color = Color(0x11 / 255.0, 0x15 / 255.0, 0x1c / 255.0)
-	gun_mat2.roughness = 0.6
-	gun_mat2.metallic = 0.6
-
-	var gun_mat3 := StandardMaterial3D.new()
-	gun_mat3.albedo_color = Color(0x3a / 255.0, 0x3f / 255.0, 0x4a / 255.0)
-	gun_mat3.roughness = 0.4
-	gun_mat3.metallic = 0.8
-
-	# --- body ---
-	var body := MeshInstance3D.new()
-	body.name = "Body"
-	var body_mesh := BoxMesh.new()
-	body_mesh.size = Vector3(0.12, 0.14, 0.5)
-	body.mesh = body_mesh
-	body.material_override = gun_mat
-	body.position = Vector3(0, -0.05, -0.35)
-	_view_model.add_child(body)
-
-	# --- barrel ---
-	var barrel := MeshInstance3D.new()
-	barrel.name = "Barrel"
-	var barrel_mesh := CylinderMesh.new()
-	barrel_mesh.top_radius = 0.025
-	barrel_mesh.bottom_radius = 0.025
-	barrel_mesh.height = 0.45
-	barrel_mesh.radial_segments = 12
-	barrel.mesh = barrel_mesh
-	barrel.material_override = gun_mat2
-	barrel.rotation_degrees = Vector3(90, 0, 0)
-	barrel.position = Vector3(0, 0.02, -0.65)
-	_view_model.add_child(barrel)
-
-	# --- grip ---
-	var grip := MeshInstance3D.new()
-	grip.name = "Grip"
-	var grip_mesh := BoxMesh.new()
-	grip_mesh.size = Vector3(0.09, 0.18, 0.12)
-	grip.mesh = grip_mesh
-	grip.material_override = gun_mat
-	grip.position = Vector3(0, -0.16, -0.18)
-	grip.rotation_degrees = Vector3(0.3 * 180.0 / PI, 0, 0)
-	_view_model.add_child(grip)
-
-	# --- mag ---
-	var mag := MeshInstance3D.new()
-	mag.name = "Mag"
-	var mag_mesh := BoxMesh.new()
-	mag_mesh.size = Vector3(0.07, 0.16, 0.1)
-	mag.mesh = mag_mesh
-	mag.material_override = gun_mat3
-	mag.position = Vector3(0, -0.14, -0.32)
-	_view_model.add_child(mag)
-
-	# --- sight ---
-	var sight := MeshInstance3D.new()
-	sight.name = "Sight"
-	var sight_mesh := BoxMesh.new()
-	sight_mesh.size = Vector3(0.04, 0.05, 0.08)
-	sight.mesh = sight_mesh
-	sight.material_override = gun_mat2
-	sight.position = Vector3(0, 0.08, -0.35)
-	_view_model.add_child(sight)
+	# --- 加载 AK-47 模型 (GLB) ---
+	var model_path := "res://assets/weapons/ak47.glb"
+	if ResourceLoader.exists(model_path):
+		var model_res: Resource = load(model_path)
+		if model_res is PackedScene:
+			var packed: PackedScene = model_res
+			var model_inst: Node = packed.instantiate()
+			_view_model.add_child(model_inst)
+	else:
+		push_warning("[scene_builder] AK-47 模型未找到: " + model_path)
 
 	# --- Muzzle (枪口节点, 特效起点) ---
 	_muzzle = Node3D.new()
