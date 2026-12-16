@@ -5,7 +5,7 @@ const Config = preload("res://scripts/map3d/config.gd")
 
 var _state: Node
 
-const CANVAS_SIZE := 316
+const CANVAS_SIZE := 160
 const CANVAS_HALF := CANVAS_SIZE / 2.0
 const MM_SCALE := CANVAS_HALF / Config.MAP_EXTENT
 

@@ -1,31 +1,44 @@
 [gd_scene format=3 uid="uid://doq1cg5akvlv6"]
 
-[node name="HPBar" type="Control" unique_id=553854818]
+[node name="HPBar" type="Control"]
 layout_mode = 3
 anchors_preset = 2
 anchor_top = 1.0
 anchor_bottom = 1.0
-offset_left = 16.0
-offset_top = -46.0
-offset_right = 266.0
+offset_left = 14.0
+offset_top = -130.0
+offset_right = 174.0
 offset_bottom = -16.0
 grow_vertical = 0
 mouse_filter = 2
 
-[node name="VBox" type="VBoxContainer" parent="." unique_id=2015752892]
+[node name="BG" type="ColorRect" parent="."]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-theme_override_constants/separation = 5
+color = Color(0.027451, 0.039216, 0.070588, 0.6)
 
-[node name="Bar" type="Control" parent="VBox" unique_id=2063978332]
+[node name="VBox" type="VBoxContainer" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 10.0
+offset_top = 8.0
+offset_right = -10.0
+offset_bottom = -8.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_constants/separation = 6
+
+[node name="Bar" type="Control" parent="VBox"]
 custom_minimum_size = Vector2(0, 12)
 layout_mode = 2
 
-[node name="BG" type="ColorRect" parent="VBox/Bar" unique_id=493090783]
+[node name="BG" type="ColorRect" parent="VBox/Bar"]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
@@ -34,7 +47,7 @@ grow_horizontal = 2
 grow_vertical = 2
 color = Color(0, 0, 0, 0.45)
 
-[node name="Fill" type="ColorRect" parent="VBox/Bar" unique_id=357866715]
+[node name="Fill" type="ColorRect" parent="VBox/Bar"]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
@@ -43,8 +56,50 @@ grow_horizontal = 2
 grow_vertical = 2
 color = Color(0.901961, 0.223529, 0.27451, 1)
 
-[node name="Text" type="Label" parent="VBox" unique_id=1045940078]
+[node name="Text" type="Label" parent="VBox"]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.560784, 0.65098, 0.784314, 1)
 theme_override_font_sizes/font_size = 10
 text = "HP 200 / 200"
+
+[node name="StatKills" type="HBoxContainer" parent="VBox"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="LblKills" type="Label" parent="VBox/StatKills"]
+theme_override_colors/font_color = Color(0.560784, 0.65098, 0.784314, 1)
+theme_override_font_sizes/font_size = 8
+text = "KILLS"
+
+[node name="ValKills" type="Label" parent="VBox/StatKills"]
+theme_override_colors/font_color = Color(0.917647, 0.94902, 1, 1)
+theme_override_font_sizes/font_size = 11
+text = "0"
+
+[node name="StatDeaths" type="HBoxContainer" parent="VBox"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="LblDeaths" type="Label" parent="VBox/StatDeaths"]
+theme_override_colors/font_color = Color(0.560784, 0.65098, 0.784314, 1)
+theme_override_font_sizes/font_size = 8
+text = "DIES"
+
+[node name="ValDeaths" type="Label" parent="VBox/StatDeaths"]
+theme_override_colors/font_color = Color(0.917647, 0.94902, 1, 1)
+theme_override_font_sizes/font_size = 11
+text = "0"
+
+[node name="StatOnline" type="HBoxContainer" parent="VBox"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="LblOnline" type="Label" parent="VBox/StatOnline"]
+theme_override_colors/font_color = Color(0.560784, 0.65098, 0.784314, 1)
+theme_override_font_sizes/font_size = 8
+text = "ON-LINE"
+
+[node name="ValOnline" type="Label" parent="VBox/StatOnline"]
+theme_override_colors/font_color = Color(0.917647, 0.94902, 1, 1)
+theme_override_font_sizes/font_size = 11
+text = "0"

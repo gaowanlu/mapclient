@@ -7,7 +7,6 @@
 [ext_resource type="PackedScene" uid="uid://pahaniqbgr1u" path="res://scenes/map3d/hud/authority_panel.tscn" id="5_authority"]
 [ext_resource type="PackedScene" uid="uid://doq1cg5akvlv6" path="res://scenes/map3d/hud/hp_bar.tscn" id="6_hp"]
 [ext_resource type="PackedScene" path="res://scenes/map3d/hud/killfeed.tscn" id="7_killfeed"]
-[ext_resource type="PackedScene" path="res://scenes/map3d/hud/stats_bar.tscn" id="8_stats"]
 [ext_resource type="PackedScene" path="res://scenes/map3d/hud/minimap.tscn" id="9_minimap"]
 [ext_resource type="PackedScene" uid="uid://emllej1l3lsq" path="res://scenes/map3d/hud/damage_flash.tscn" id="10_damage"]
 [ext_resource type="PackedScene" uid="uid://exfb826n6a4v" path="res://scenes/map3d/hud/bed_prompt.tscn" id="11_bed"]
@@ -44,16 +43,12 @@ layout_mode = 1
 layout_mode = 1
 grow_horizontal = 0
 
-[node name="StatsBar" parent="." unique_id=1885585344 instance=ExtResource("8_stats")]
-layout_mode = 1
-anchors_preset = 3
-
 [node name="Minimap" parent="." unique_id=694175982 instance=ExtResource("9_minimap")]
 layout_mode = 0
 offset_left = 14.0
 offset_top = 50.0
-offset_right = 172.0
-offset_bottom = 208.0
+offset_right = 174.0
+offset_bottom = 210.0
 
 [node name="DamageFlash" parent="." unique_id=186040041 instance=ExtResource("10_damage")]
 layout_mode = 1

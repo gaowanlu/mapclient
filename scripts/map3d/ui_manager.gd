@@ -54,7 +54,6 @@ var _hp_fill: ColorRect
 var _hp_text: Label
 var _killfeed: Control
 var _killfeed_vbox: VBoxContainer
-var _stats: Control
 var _stat_kills: Label
 var _stat_deaths: Label
 var _stat_online: Label
@@ -93,6 +92,15 @@ var _settings_open := false
 func init(net: Node, state: Node) -> void:
 	_net = net
 	_state = state
+	_inject_state()
+
+## 将 state 注入到需要自定义绘制的子控件 (小地图 / 漂移仪表)。
+## 这些控件的 _draw() 依赖 _state, 未注入时直接返回导致空白。
+func _inject_state() -> void:
+	if _minimap and _minimap.has_method("init"):
+		_minimap.init(_state)
+	if _drift_meter and _drift_meter.has_method("init"):
+		_drift_meter.init(_state)
 
 func _ready() -> void:
 	_cache_nodes()
@@ -159,18 +167,14 @@ func _cache_nodes() -> void:
 		_hp_bar = hp
 		_hp_fill = hp.get_node_or_null("VBox/Bar/Fill")
 		_hp_text = hp.get_node_or_null("VBox/Text")
+		_stat_kills = hp.get_node_or_null("VBox/StatKills/ValKills")
+		_stat_deaths = hp.get_node_or_null("VBox/StatDeaths/ValDeaths")
+		_stat_online = hp.get_node_or_null("VBox/StatOnline/ValOnline")
 	
 	var kf := get_node_or_null("Killfeed")
 	if kf:
 		_killfeed = kf
 		_killfeed_vbox = kf.get_node_or_null("VBox")
-	
-	var stats := get_node_or_null("StatsBar")
-	if stats:
-		_stats = stats
-		_stat_kills = stats.get_node_or_null("HBox/StatKills/ValKills")
-		_stat_deaths = stats.get_node_or_null("HBox/StatDeaths/ValDeaths")
-		_stat_online = stats.get_node_or_null("HBox/StatOnline/ValOnline")
 	
 	var mm := get_node_or_null("Minimap")
 	if mm:
