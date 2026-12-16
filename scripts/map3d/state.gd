@@ -58,8 +58,7 @@ var store := {
 	"mapMeshes": [],           ## 地图网格 (重建地图时清理)
 	# 坐标校准
 	"coordOffset": { "x": 0.0, "z": 0.0 },
-	# 输入
-	"key": {},
+	# 输入 (触控摇杆/下蹲; 键盘按键改为在 player_controller 中直接轮询 Input.is_key_pressed)
 	"stick": { "x": 0.0, "y": 0.0 },
 	"crouch": { "on": false },
 	"joyOrigin": { "x": 0.0, "y": 0.0 },

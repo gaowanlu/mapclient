@@ -53,25 +53,28 @@ func _to_world(local_pos: Vector3) -> Vector3:
 	return local_pos
 
 ## 计算移动方向: 合成键盘/触控的 forward/strafe 并归一化, 返回 {dx, dz, mag}。
+## 键盘按键直接轮询 Input.is_key_pressed(), 与 HTML 版 window 级 keydown/keyup 监听语义一致
+## (始终反映物理按键状态, 不受焦点控件吞掉事件影响); 有文本输入框获得焦点时按键不驱动角色,
+## 对应 HTML 版 "e.target.tagName === INPUT 时不触发游戏按键" 的守卫。
 func compute_move(forward: Vector3, strafe: Vector3) -> Dictionary:
-	var key = _state.store.get("key", {})
 	var stick = _state.store.get("stick", {"x": 0.0, "y": 0.0})
 	var crouch: bool = _state.store.get("crouch", {"on": false}).get("on", false)
 
 	var mx := 0.0
 	var mz := 0.0
-	if key.get("w", false):
-		mx += forward.x
-		mz += forward.z
-	if key.get("s", false):
-		mx -= forward.x
-		mz -= forward.z
-	if key.get("a", false):
-		mx -= strafe.x
-		mz -= strafe.z
-	if key.get("d", false):
-		mx += strafe.x
-		mz += strafe.z
+	if not _is_typing_in_text_input():
+		if Input.is_key_pressed(KEY_W):
+			mx += forward.x
+			mz += forward.z
+		if Input.is_key_pressed(KEY_S):
+			mx -= forward.x
+			mz -= forward.z
+		if Input.is_key_pressed(KEY_A):
+			mx -= strafe.x
+			mz -= strafe.z
+		if Input.is_key_pressed(KEY_D):
+			mx += strafe.x
+			mz += strafe.z
 	mx += stick.get("x", 0.0) * strafe.x + stick.get("y", 0.0) * forward.x
 	mz += stick.get("x", 0.0) * strafe.z + stick.get("y", 0.0) * forward.z
 
@@ -360,14 +363,26 @@ func _get_vel_y() -> float:
 	return 0.0
 
 func _is_shift_pressed() -> bool:
-	var key = _state.store.get("key", {})
-	return key.get("shift", false)
+	if _is_typing_in_text_input():
+		return false
+	return Input.is_key_pressed(KEY_SHIFT)
 
 func _is_crouch_pressed() -> bool:
 	var crouch = _state.store.get("crouch", {"on": false})
 	if typeof(crouch) == TYPE_DICTIONARY:
 		return crouch.get("on", false)
 	return false
+
+## 当前是否有文本输入框 (聊天/控制台的 LineEdit) 获得键盘焦点。
+## 此时按键应视为"打字", 不驱动角色移动 (与 HTML 版 e.target.tagName === INPUT 守卫一致)。
+func _is_typing_in_text_input() -> bool:
+	var vp := get_viewport()
+	if vp == null:
+		return false
+	var owner := vp.gui_get_focus_owner()
+	if owner == null:
+		return false
+	return owner is LineEdit or owner is TextEdit
 
 ## 射线-AABB 相交测试: 射线与任何障碍盒相交时返回 true
 func _ray_intersects_obstacles(from: Vector3, dir: Vector3, max_dist: float) -> bool:

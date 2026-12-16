@@ -218,7 +218,8 @@ func _build_grid() -> void:
 func _build_camera_rig() -> void:
 	var rig := Node3D.new()
 	rig.name = "CameraRig"
-	rig.position = Vector3(0, Config.GROUND_Y_DEFAULT + Config.EYE_HEIGHT, 0)
+	# rig 不带任何偏移, 相机位置完全由 player_controller._update_camera() 设置为世界坐标
+	rig.position = Vector3.ZERO
 	add_child(rig)
 
 	_camera = Camera3D.new()
@@ -227,10 +228,9 @@ func _build_camera_rig() -> void:
 	_camera.near = CAMERA_NEAR
 	_camera.far = CAMERA_FAR
 	_camera.current = true
-	_camera.position = Vector3(0, 0, 0)
+	_camera.position = Vector3(0, Config.EYE_HEIGHT, 0)  # 初始眼高
 	rig.add_child(_camera)
 
-	# 相机位于 (0, GROUND_Y+EYE_HEIGHT, 0), lookAt 目标在同一垂直线上, look_at() 会失败, 故直接设置初始旋转 (朝向 -Z)。
 	_camera.rotation = Vector3(0, 0, 0)  # 初始朝向 -Z (地图中心方向)
 
 # ---- 视角模型 (枪) ----

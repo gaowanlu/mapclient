@@ -58,14 +58,6 @@ func _unhandled_input(event: InputEvent) -> void:
 						_weapons.shoot()
 	
 	if event is InputEventKey:
-		if _state:
-			var key_name := _get_key_name(event)
-			if not key_name.is_empty():
-				var keys: Dictionary = _state.store.get("key", {})
-				keys[key_name] = event.pressed
-				_state.store["key"] = keys
-	
-	if event is InputEventKey:
 		if event.pressed and not event.echo:
 			if event.keycode == KEY_E and _state:
 				if _player_controller and _player_controller.has_method("on_interact"):
@@ -90,24 +82,26 @@ func _unhandled_input(event: InputEvent) -> void:
 				elif Input.get_mouse_mode() == Input.MOUSE_MODE_CAPTURED:
 					Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 
+	if event is InputEventKey:
+		if event.pressed and not event.echo:
+			if event.keycode == KEY_SPACE:
+				if not _is_typing_in_text_input():
+					if _player_controller and _player_controller.has_method("try_jump"):
+						_player_controller.try_jump()
+
 func _is_touchscreen() -> bool:
 	return DisplayServer.is_touchscreen_available()
 
-func _get_key_name(event: InputEvent) -> String:
-	if event is InputEventKey:
-		if event.keycode == KEY_SPACE:
-			return "space"
-		if event.keycode == KEY_W:
-			return "w"
-		if event.keycode == KEY_A:
-			return "a"
-		if event.keycode == KEY_S:
-			return "s"
-		if event.keycode == KEY_D:
-			return "d"
-		if event.keycode == KEY_SHIFT:
-			return "shift"
-	return ""
+## 当前是否有文本输入框 (聊天/控制台的 LineEdit) 获得键盘焦点。
+## 此时按键应视为"打字", 不驱动角色 (与 HTML 版 e.target.tagName === INPUT 守卫一致)。
+func _is_typing_in_text_input() -> bool:
+	var vp := get_viewport()
+	if vp == null:
+		return false
+	var owner := vp.gui_get_focus_owner()
+	if owner == null:
+		return false
+	return owner is LineEdit or owner is TextEdit
 
 ## 返回触点所在按钮的动作名 ("fire"/"jump"/"crouch"/"bed"); 不在任何按钮上则返回 ""。
 func _button_action_at(pos: Vector2) -> String:
