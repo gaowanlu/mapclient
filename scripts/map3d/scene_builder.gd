@@ -1,7 +1,9 @@
 extends Node
-# scene_builder.gd — 静态 3D 场景: 灯光/地面/网格/相机/视角模型(枪)/提灯
+# scene_builder.gd — 静态 3D 场景: 灯光/草地/网格/相机/视角模型(枪)/提灯
 
 const Config = preload("res://scripts/map3d/config.gd")
+const GrassFieldScript = preload("res://scripts/map3d/grass_field.gd")
+const GRASS_GROUND_SHADER := preload("res://scripts/map3d/shaders/grass_ground.gdshader")
 
 # ---- 颜色常量 ----
 # 背景/雾效 (用于环境光)
@@ -10,7 +12,7 @@ const COLOR_FOG := Color(0.65, 0.75, 0.85)          # 0xa6c0d9 (雾效: 淡蓝�
 # 天空渐变 (用于程序化天空材质)
 const COLOR_SKY_TOP := Color(0.12, 0.32, 0.72)          # 天顶: 深蓝
 const COLOR_SKY_HORIZON := Color(0.55, 0.72, 0.92)       # 地平线: 浅蓝白
-const COLOR_SKY_GROUND := Color(0.35, 0.42, 0.35)         # 地面反射: 灰绿
+const COLOR_SKY_GROUND := Color(0.22, 0.30, 0.16)        # 地面反射: 草绿
 const COLOR_SKY := Color(0x88 / 255.0, 0xaa / 255.0, 0xff / 255.0)  # 0x88aaff (环境光·天空色, 兼容旧代码)
 const COLOR_GROUND_AMBIENT := Color(0x22 / 255.0, 0x33 / 255.0, 0x44 / 255.0)  # 0x223344 (环境光·地面色, 兼容旧代码)
 # 光照颜色
@@ -18,9 +20,6 @@ const COLOR_SUN := Color(0xff / 255.0, 0xf5 / 255.0, 0xe8 / 255.0)  # 0xfff5e8 (
 const COLOR_MOON := Color(0x5f / 255.0, 0x7f / 255.0, 0xb8 / 255.0)  # 0x5f7fb8 (冷色补光, 兼容旧代码)
 const COLOR_TORCH := Color(0xff / 255.0, 0xc9 / 255.0, 0x8a / 255.0)  # 0xffc98a (提灯)
 const COLOR_GRID_MAIN := Color(0x1a / 255.0, 0x3a / 255.0, 0x5c / 255.0)   # 0x1a3a5c (网格主线)
-const COLOR_GRID_SUB := Color(0x0f / 255.0, 0x24 / 255.0, 0x3f / 255.0)    # 0x0f243f (网格辅线)
-const COLOR_GROUND_BASE := Color(0x0e / 255.0, 0x1a / 255.0, 0x2e / 255.0) # #0e1a2e (地面底色)
-const COLOR_GROUND_LINE := Color(0x1a / 255.0, 0x2f / 255.0, 0x4e / 255.0) # #1a2f4e (地面网格线)
 
 # ---- 光照强度 (白天场景) ----
 const LIGHT_HEMI_ENERGY := 0.5 * PI   # 半球光: 蓝灰 (天空光)
@@ -35,10 +34,8 @@ const CAMERA_NEAR := 0.1
 const CAMERA_FAR := 2000.0
 
 # ---- 地面/网格参数 ----
-const GROUND_SIZE := 2000.0        # PlaneMesh 2000×2000
-const GROUND_TEXTURE_SIZE := 512  # 程序化纹理 512×512
-const GROUND_TEXTURE_GRID := 64  # 网格线间距 (512/64 = 8 像素/格)
-const GROUND_TEXTURE_REPEAT := 40  # repeat 40×40
+const GROUND_SIZE := 2000.0        # PlaneMesh 2000×2000 (表面材质为程序化草地着色器)
+const SHOW_GRID_HELPER := false    # 调试网格辅助线: 草地场景下默认隐藏
 const GRID_HELPER_SIZE := 400.0
 const GRID_HELPER_DIVISIONS := 80
 
@@ -71,13 +68,14 @@ var _hemisphere: OmniLight3D
 var _ambient: DirectionalLight3D
 var _torch: OmniLight3D
 var _ground: MeshInstance3D
+var _grass: Node3D
 var _grid: MeshInstance3D
 var _camera: Camera3D
 var _view_model: Node3D
 var _muzzle: Node3D
 
 # ---- 内部状态 ----
-var _ground_material: StandardMaterial3D
+var _ground_material: ShaderMaterial
 var _grid_material: StandardMaterial3D
 var _state: Node  # 共享状态引用 (由 orchestrator 注入)
 
@@ -92,6 +90,7 @@ func _ready() -> void:
 	_build_ground()
 	_build_grid()
 	_build_camera_rig()
+	_build_grass()
 	_build_view_model()
 	_build_torch()
 
@@ -211,38 +210,24 @@ func _build_ground() -> void:
 	mesh.subdivide_depth = 1
 	mesh.subdivide_width = 1
 
-	_ground_material = StandardMaterial3D.new()
-	_ground_material.albedo_texture = _make_ground_texture()
-	_ground_material.roughness = 0.95
-	_ground_material.metallic = 0.0
-	_ground_material.uv1_scale = Vector3(GROUND_TEXTURE_REPEAT, GROUND_TEXTURE_REPEAT, 1)
+	# 程序化草地地表着色器 (多尺度草色斑块 + 近处微法线起伏, 覆盖整张地面)
+	_ground_material = ShaderMaterial.new()
+	_ground_material.shader = GRASS_GROUND_SHADER
 
 	_ground = MeshInstance3D.new()
 	_ground.name = "Ground"
 	_ground.mesh = mesh
 	_ground.material_override = _ground_material
+	_ground.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_ground.position = Vector3(0, Config.GROUND_Y_DEFAULT, 0)
 	add_child(_ground)
 
-# ---- 程序化地面纹理 ----
-func _make_ground_texture() -> ImageTexture:
-	var size := GROUND_TEXTURE_SIZE
-	var image := Image.create(size, size, false, Image.FORMAT_RGBA8)
-	image.fill(COLOR_GROUND_BASE)
-
-	# 网格线
-	var line_color := COLOR_GROUND_LINE
-	var step := GROUND_TEXTURE_GRID
-	for i in range(0, size, step):
-		# 横线
-		for x in range(size):
-			image.set_pixel(x, i, line_color)
-		# 竖线
-		for y in range(size):
-			image.set_pixel(i, y, line_color)
-
-	var tex := ImageTexture.create_from_image(image)
-	return tex
+# ---- 3D 草地 (跟随相机的 MultiMesh 草丛) ----
+func _build_grass() -> void:
+	_grass = GrassFieldScript.new()
+	_grass.name = "GrassField"
+	_grass.position = Vector3(0, Config.GROUND_Y_DEFAULT, 0)
+	add_child(_grass)
 
 # ---- 网格辅助线 ----
 func _build_grid() -> void:
@@ -263,6 +248,7 @@ func _build_grid() -> void:
 	_grid.mesh = mesh
 	_grid.material_override = _grid_material
 	_grid.position = Vector3(0, Config.GROUND_Y_DEFAULT + 0.01, 0)  # 略高于地面, 避免 z-fighting
+	_grid.visible = SHOW_GRID_HELPER  # 草地场景默认隐藏; 调试时将 SHOW_GRID_HELPER 置 true
 	add_child(_grid)
 
 # ---- 相机 rig ----
@@ -430,6 +416,10 @@ func get_view_model() -> Node3D:
 ## 获取地面节点 (world_builder 更新 GROUND_Y 时用)
 func get_ground() -> MeshInstance3D:
 	return _ground
+
+## 获取 3D 草地节点
+func get_grass() -> Node3D:
+	return _grass
 
 ## 获取网格辅助线节点 (world_builder 更新 GROUND_Y 时用)
 func get_grid() -> MeshInstance3D:
