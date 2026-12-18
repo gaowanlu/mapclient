@@ -2,6 +2,10 @@ extends Node3D
 # world_builder.gd — 地图/床: 由服务器下发配置构建
 
 const Config = preload("res://scripts/map3d/config.gd")
+const BRICK_WALL_SHADER := preload("res://scripts/map3d/shaders/brick_wall.gdshader")
+
+## 共享红砖墙材质 (所有服务器下发的盒体共用, 砖块尺寸按米在世界空间投影)
+var _brick_material: ShaderMaterial
 
 ## 场景根节点。由 orchestrator 注入 (Main 节点)。
 var _scene: Node3D
@@ -19,19 +23,22 @@ func init(scene: Node3D, state: Node, scene_builder: Node, ui: Node = null) -> v
 	_scene_builder = scene_builder
 	_ui = ui
 
+## 共享红砖墙材质 (懒创建; 服务器 color 字段不再决定外观, 统一为红砖墙)
+func _get_brick_material() -> ShaderMaterial:
+	if _brick_material == null:
+		_brick_material = ShaderMaterial.new()
+		_brick_material.shader = BRICK_WALL_SHADER
+	return _brick_material
+
 ## 创建盒体 mesh, 位置 (x, GROUND_Y + yRel, z); collide 时加入 store.obstacles / obstacleMeshes。
-func add_box(x: float, y_rel: float, z: float, w: float, h: float, d: float, color: Color, collide: bool = true) -> MeshInstance3D:
+## 障碍物 / 建筑 / 围墙统一使用程序化红砖墙材质 (color 参数保留兼容, 不参与外观)。
+func add_box(x: float, y_rel: float, z: float, w: float, h: float, d: float, _color: Color, collide: bool = true) -> MeshInstance3D:
 	var mesh := BoxMesh.new()
 	mesh.size = Vector3(w, h, d)
 
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = color
-	mat.roughness = 0.82
-	mat.metallic = 0.05
-
 	var m := MeshInstance3D.new()
 	m.mesh = mesh
-	m.material_override = mat
+	m.material_override = _get_brick_material()
 	m.position = Vector3(x, _ground_y() + y_rel, z)
 	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	_scene.add_child(m)
