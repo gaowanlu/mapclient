@@ -1,11 +1,14 @@
 extends Node
 # player_controller.gd — 玩家移动/碰撞/相机/床交互
 #
-# 移动管线 (商业级平滑):
-#   1. 本地移动: 速度模型 (加速度/摩擦曲线), 相机位置/角度经指数平滑, 附加头部晃动/
-#       strafe 倾斜/落地冲击/速度 FOV — 消除"按键即满速、松键即归零"的二值手感。
-#   2. 服务器校正: 误差 < 阈值时限时平滑逼近 (而非每帧永久拉扯), 误差过大 (重生/传送) 直接瞬移。
-#   3. 远端玩家: 快照缓冲 + 固定延迟插值 (snapshot interpolation), 丢包时有限外推。
+# 移动管线 (与服务器 Map3DPhysicsLogic 固定步确定性对齐):
+#   1. 本地预测: 固定 20Hz tick 累积 (TICK_DT=0.05), 每 tick 生成一条输入命令 (seq 递增)
+#      并发送服务器, 本地用与服务器完全一致的积分顺序模拟单步:
+#      跳跃判定 -> X/Z 位移 -> 重力/Y 位移 -> 落地夹取 -> 世界边界夹取 -> 墙体碰撞(XZ)。
+#   2. 服务器确认/回滚重放: 状态同步带 lastSeq 确认号; 收到后丢弃已确认输入,
+#      从服务器权威状态重放未确认输入, 预测误差吸收到视觉平滑偏移 (指数衰减),
+#      误差过大 (重生/传送) 直接瞬移。
+#   3. 远端玩家: 服务器时间轴快照缓冲 + 固定延迟插值 (防过冲 Hermite + 有限速度外推)。
 
 const Config = preload("res://scripts/map3d/config.gd")
 const ProtoCmdScript = preload("res://scripts/proto_res/proto_cmd.gd")
@@ -18,10 +21,27 @@ var _net: Node
 var _scene_builder: Node
 var _ui: Node
 var _world_builder: Node
-var _input_timer: Timer
 
-# ---- 本地移动状态 (速度模型) ----
-var _vel := Vector3.ZERO          ## 当前水平速度 (世界单位/秒)
+# ---- 固定步确定性预测状态 ----
+var _pred_pos := Vector3.ZERO        ## 预测位置 (当前 tick 结束时刻)
+var _pred_prev_pos := Vector3.ZERO   ## 预测位置 (上一 tick 结束时刻, 用于渲染插值)
+var _pred_vy := 0.0                  ## 预测垂直速度 (服务器 v.y)
+var _pred_ready := false             ## 是否已收到 INIT_DATA 建立预测基线
+var _pred_last_acked_seq := 0        ## 服务器已确认的最后输入 seq
+var _tick_accum := 0.0               ## 固定步时间累积
+var _input_history: Array = []       ## 未确认输入命令 [{seq,x,z,jump}]
+var _reconcile_offset := Vector3.ZERO ## 回滚校正视觉偏移 (指数衰减到 0)
+var _jump_queued := false            ## 下一个预测 tick 是否携带跳跃输入
+var _last_drift := 0.0               ## 最近一次回滚预测误差 (漂移仪表指标)
+
+# ---- 服务器时钟 (远端玩家快照插值) ----
+var _server_clock_valid := false
+var _server_clock_offset := 0.0      ## serverTime - 本地时钟 (ms)
+var _render_server_time_valid := false
+var _render_server_time := 0.0       ## 单调递增的服务器渲染时间轴 (ms)
+
+# ---- 本地移动视觉状态 ----
+var _vel := Vector3.ZERO          ## 当前水平速度 (世界单位/秒, 由预测输入即时驱动)
 var _on_ground := true
 var _cam_pos := Vector3.ZERO     ## 平滑后的相机位置
 var _cam_pos_set := false       ## 首帧是否已初始化相机位置 (避免从原点飞入)
@@ -50,24 +70,24 @@ func init(scene: Node3D, state: Node, net: Node, scene_builder: Node, ui: Node, 
 	_world_builder = world_builder
 
 func _ready() -> void:
-	_input_timer = Timer.new()
-	_input_timer.wait_time = Config.INPUT_SEND_INTERVAL / 1000.0
-	_input_timer.timeout.connect(_send_input_to_server)
-	_input_timer.autostart = false
-	add_child(_input_timer)
+	pass
 
+## 兼容旧调用: 输入发送已改为固定步预测 tick 驱动 (_process), 不再使用独立 Timer。
 func start_input_timer() -> void:
-	if _input_timer:
-		_input_timer.start()
+	pass
 
 func stop_input_timer() -> void:
-	if _input_timer:
-		_input_timer.stop()
+	pass
 
 func _my_id() -> String:
 	if _state == null:
 		return ""
 	return str(_state.session.get("selfId", ""))
+
+func _ground_y() -> float:
+	if _state:
+		return float(_state.session.get("GROUND_Y", Config.GROUND_Y_DEFAULT))
+	return Config.GROUND_Y_DEFAULT
 
 func _to_local(v: Vector3) -> Vector3:
 	if _state.session.get("offsetReady", false):
@@ -87,7 +107,6 @@ func _to_world(local_pos: Vector3) -> Vector3:
 ## 对应 HTML 版 "e.target.tagName === INPUT 时不触发游戏按键" 的守卫。
 func compute_move(forward: Vector3, strafe: Vector3) -> Dictionary:
 	var stick = _state.store.get("stick", {"x": 0.0, "y": 0.0})
-	var crouch: bool = _state.store.get("crouch", {"on": false}).get("on", false)
 
 	var mx := 0.0
 	var mz := 0.0
@@ -107,32 +126,27 @@ func compute_move(forward: Vector3, strafe: Vector3) -> Dictionary:
 	mx += stick.get("x", 0.0) * strafe.x + stick.get("y", 0.0) * forward.x
 	mz += stick.get("x", 0.0) * strafe.z + stick.get("y", 0.0) * forward.z
 
-	var len := sqrt(mx * mx + mz * mz)
+	var vlen := sqrt(mx * mx + mz * mz)
 	var dx := 0.0
 	var dz := 0.0
 	var mag := 0.0
-	if len > 0.0:
-		dx = mx / len
-		dz = mz / len
-		mag = min(len, 1.0)
+	if vlen > 0.0:
+		dx = mx / vlen
+		dz = mz / vlen
+		mag = min(vlen, 1.0)
 	return {"dx": dx, "dz": dz, "mag": mag}
 
+## 跳跃输入: 排队到下一个预测 tick 的输入命令 (服务器在同一 tick 消费并起跳)。
 func try_jump() -> void:
+	if _state == null:
+		return
 	if _state.session.get("selfSleeping", false):
 		return
-	var vel_y = _state.store.get("velY", {"v": 0.0})
-	if typeof(vel_y) != TYPE_DICTIONARY:
-		vel_y = {"v": 0.0}
-	if _on_ground:
-		vel_y.v = Config.JUMP_SPEED
-		_state.session["onGround"] = false
-		_on_ground = false
-	_state.store["velY"] = vel_y
+	_jump_queued = true
 
 func nearest_free_bed() -> String:
 	var store = _state.store
 	var beds = store.get("beds", {})
-	var my_id := _my_id()
 	var best_id := ""
 	var best_dist := 3.5 * 3.5
 	for bed_id in beds.keys():
@@ -165,7 +179,7 @@ func on_interact() -> void:
 
 ## ---- 视角模式 (第一/第三人称) ----
 
-## 当前视角模式 (Config.VIEW_MODE_FIRST / Config.VIEW_MODE_THIRD)。
+## 当前视角模式 (Config.VIEW_MODE_FIRST / VIEW_MODE_THIRD)。
 func get_view_mode() -> int:
 	return _view_mode
 
@@ -204,93 +218,368 @@ func _process(delta: float) -> void:
 			camera.position = Vector3(local_pos.x, local_pos.y + 1.2, local_pos.z)
 			var yaw: float = _state.session.get("yaw", 0.0)
 			camera.rotation = Vector3(-0.35, yaw, 0)
+		# 睡觉中本地预测冻结, 但远端玩家/角色模型仍需继续更新
+		_update_player_models_delta(delta)
 		return
 
-	_integrate_movement(delta)
+	_advance_prediction(delta)
+	_decay_reconcile_offset(delta)
+	_update_rendered_local_pos()
 	_update_camera(delta)
 	_update_player_models_delta(delta)
 
-## 本地移动积分: 速度模型 (加速度/摩擦) → 碰撞解析 → 重力/落地。
-## 地面: 速度向目标速度指数收敛 (加速度曲线); 空中: 更弱的控制, 保留动量。
-## 松键后速度按摩擦曲线衰减, 消除" instant on/off"的二值手感。
-func _integrate_movement(delta: float) -> void:
+## 固定 20Hz 预测 tick + 输入发送 (与服务器固定步一致)。
+## 每帧按真实流逝时间累积, 每满 TICK_DT 执行一个确定性预测 tick (单帧最多追 4 步)。
+func _advance_prediction(delta: float) -> void:
+	if not _pred_ready:
+		return
+	_tick_accum += delta
+	var steps := 0
+	while _tick_accum >= Config.TICK_DT and steps < Config.MAX_PREDICTION_STEPS:
+		_tick_accum -= Config.TICK_DT
+		_run_prediction_tick()
+		steps += 1
+	if steps == Config.MAX_PREDICTION_STEPS and _tick_accum > Config.TICK_DT:
+		_tick_accum = Config.TICK_DT
+
+## 生成并应用一条预测 tick: 采样输入 -> 量化 moveX/moveZ -> 本地确定性模拟 -> 发送协议。
+func _run_prediction_tick() -> void:
+	if _state == null:
+		return
 	var yaw: float = _state.session.get("yaw", 0.0)
-	var pitch: float = _state.session.get("pitch", 0.0)
 	var _f = Vector3(sin(yaw), 0, cos(yaw))
 	var _r = Vector3(cos(yaw), 0, -sin(yaw))
 	var mv = compute_move(_f, _r)
 
-	# 目标速度 (wish velocity): 方向 × 满速 × 输入幅度; 无输入时为零
-	var mv_dx: float = mv.dx
-	var mv_dz: float = mv.dz
-	var mv_mag: float = mv.mag
-	var wish := Vector3(mv_dx, 0, mv_dz) * (Config.MOVE_SPEED * mv_mag)
-	var has_input := wish.length_squared() > 0.001
+	var ix := int(round(float(mv.dx) * float(mv.mag) * Config.INPUT_MOVE_SCALE))
+	var iz := int(round(float(mv.dz) * float(mv.mag) * Config.INPUT_MOVE_SCALE))
+	var fx: float = float(ix) / float(Config.INPUT_MOVE_SCALE)
+	var fz: float = float(iz) / float(Config.INPUT_MOVE_SCALE)
+	var input_len: float = sqrt(fx * fx + fz * fz)
+	if input_len > 1.0:
+		fx /= input_len
+		fz /= input_len
 
-	# 速度模型: 有输入时向目标速度收敛 (加速度), 无输入时衰减到 0 (摩擦)。
-	# 地面/空中使用不同速率: 空中控制更弱, 保留地面积累的动量 (Quake 式 air control)。
-	var rate: float
-	if _on_ground:
-		rate = Config.MOVE_GROUND_ACCEL if has_input else Config.MOVE_GROUND_FRICTION
+	var jump: bool = _jump_queued
+	_jump_queued = false
+	var seq := int(_state.session.get("lastSeq", 0)) + 1
+	_state.session["lastSeq"] = seq
+
+	var cmd := {"seq": seq, "x": fx, "z": fz, "jump": jump}
+	_input_history.append(cmd)
+	if _input_history.size() > Config.MAX_INPUT_HISTORY:
+		_input_history = _input_history.slice(_input_history.size() - Config.MAX_INPUT_HISTORY)
+
+	# 记录落地冲击 (视觉)
+	var ground_y := _ground_y()
+	var was_air := _pred_pos.y > ground_y + 0.0001
+	var fall_vy := _pred_vy
+	_pred_prev_pos = _pred_pos
+	var sim := {"pos": _pred_pos, "vy": _pred_vy}
+	_simulate_step(sim, fx, fz, jump)
+	_pred_pos = sim["pos"]
+	_pred_vy = float(sim["vy"])
+	if was_air and _pred_pos.y <= ground_y + 0.0001 and fall_vy < -2.0:
+		_land_impact = min(1.0, -fall_vy / Config.JUMP_SPEED) * Config.LAND_IMPACT
+
+	# 水平速度 (服务器模型: 速度 = 输入向量 × maxSpeed, 无平滑)
+	_vel = Vector3(fx * Config.MOVE_SPEED, 0.0, fz * Config.MOVE_SPEED)
+
+	# 仅连接可用时发送 (与参考实现 readyState===OPEN 守卫一致, 避免未连接时刷告警)
+	if _net and _net.is_socket_connected():
+		var msg := {
+			"moveX": ix,
+			"moveZ": iz,
+			"jump": jump,
+			"seq": seq,
+			"clientTime": Time.get_ticks_msec(),
+		}
+		_net.send("ProtoCSReqMap3DInput", msg, ProtoCmdScript.ProtoCmd.CS_REQ_MAP3D_INPUT)
+
+## 确定性物理单步 (与服务器 Map3DPhysics.PlayerPhysicsMove 完全一致):
+##   1. 速度直接取输入向量×maxSpeed (无平滑)
+##   2. 跳跃判定 (在地面且未上升时由本 tick 输入命令触发)
+##   3. X/Z 位移
+##   4. 重力与 Y 位移, 落地夹取
+##   5. 世界边界夹取
+##   6. 墙体碰撞解析 (XZ 最小穿透轴)
+func _simulate_step(st: Dictionary, mx: float, mz: float, jump: bool) -> void:
+	var dt: float = Config.TICK_DT
+	var ground_y := _ground_y()
+	var pos: Vector3 = st["pos"]
+	var vy: float = float(st["vy"])
+
+	if jump and pos.y <= ground_y + 0.0001 and vy <= 0.0:
+		vy = Config.JUMP_SPEED
+
+	pos.x += mx * Config.MOVE_SPEED * dt
+	pos.z += mz * Config.MOVE_SPEED * dt
+
+	vy -= Config.GRAVITY * dt
+	pos.y += vy * dt
+	if pos.y <= ground_y:
+		pos.y = ground_y
+		vy = 0.0
+
+	pos = _clamp_to_world(pos)
+	pos = _collide(pos)
+	st["pos"] = pos
+	st["vy"] = vy
+
+## 世界边界夹取: X/Z 夹回地图边界内 (留身体半径余量), 与服务器 ClampPlayerToWorld 一致。
+## 地图尺寸为绝对尺寸, 本地坐标以地图中心为原点, 故半宽即本地边界。
+func _clamp_to_world(pos: Vector3) -> Vector3:
+	if _state == null:
+		return pos
+	var ms = _state.session.get("mapSize", null)
+	if typeof(ms) != TYPE_VECTOR3:
+		return pos
+	var size: Vector3 = ms
+	if size.x <= 0.0 or size.z <= 0.0:
+		return pos
+	var r: float = Config.PLAYER_RADIUS
+	# 服务器边界夹取基于绝对坐标 [r, size-r]; 本地坐标 = 绝对坐标 - coordOffset。
+	var off_x := 0.0
+	var off_z := 0.0
+	if _state.session.get("offsetReady", false):
+		var coord_offset = _state.store.get("coordOffset", {"x": 0.0, "z": 0.0})
+		off_x = float(coord_offset.get("x", 0.0))
+		off_z = float(coord_offset.get("z", 0.0))
+	var min_x: float = r - off_x
+	var max_x: float = size.x - r - off_x
+	var min_z: float = r - off_z
+	var max_z: float = size.z - r - off_z
+	if pos.x < min_x:
+		pos.x = min_x
+	if pos.x > max_x:
+		pos.x = max_x
+	if pos.z < min_z:
+		pos.z = min_z
+	if pos.z > max_z:
+		pos.z = max_z
+	var ground_y := _ground_y()
+	if pos.y < ground_y:
+		pos.y = ground_y
+	return pos
+
+## 回滚校正视觉偏移指数衰减。
+func _decay_reconcile_offset(delta: float) -> void:
+	if _reconcile_offset.length_squared() > 1e-10:
+		_reconcile_offset *= exp(-Config.RECONCILE_SMOOTH_RATE * delta)
 	else:
-		rate = Config.MOVE_AIR_ACCEL if has_input else Config.MOVE_AIR_FRICTION
-	_vel.x = Motion.smooth(_vel.x, wish.x, rate, delta)
-	_vel.z = Motion.smooth(_vel.z, wish.z, rate, delta)
+		_reconcile_offset = Vector3.ZERO
 
-	# 移动 + 最小穿透碰撞解析: 贴墙滑动、不可穿墙
-	var local_pos = _state.store.get("localPos", Vector3.ZERO)
-	local_pos.x += _vel.x * delta
-	local_pos.z += _vel.z * delta
+## 渲染时刻本机位置: 预测关键帧插值 (prev -> curr) + 平滑校正偏移。
+func _update_rendered_local_pos() -> void:
+	if _state == null or not _pred_ready:
+		return
+	var alpha: float = clampf(_tick_accum / Config.TICK_DT, 0.0, 1.0)
+	var local_pos: Vector3 = _pred_prev_pos.lerp(_pred_pos, alpha) + _reconcile_offset
 	local_pos = _collide(local_pos)
+	_state.store["localPos"] = local_pos
+	_state.store["velY"] = {"v": _pred_vy}
+	var ground_y := _ground_y()
+	_on_ground = _pred_pos.y <= ground_y + 0.0001
+	_state.session["onGround"] = _on_ground
 
-	var vel_y = _state.store.get("velY", {"v": 0.0})
-	if typeof(vel_y) != TYPE_DICTIONARY:
-		vel_y = {"v": 0.0}
-	vel_y.v -= Config.GRAVITY * delta
-	local_pos.y += vel_y.v * delta
-	_state.store["velY"] = vel_y
+## ---- 服务器同步/预测回滚 API (由 game_main 消息处理调用) ----
 
-	var ground_y: float = _state.session.get("GROUND_Y", Config.GROUND_Y_DEFAULT)
-	if local_pos.y <= ground_y:
-		# 落地冲击: 仅在从空中落下时触发
-		if not _on_ground and vel_y.v < -2.0:
-			_land_impact = min(1.0, -vel_y.v / Config.JUMP_SPEED) * Config.LAND_IMPACT
-		local_pos.y = ground_y
-		vel_y.v = 0.0
+## 进入地图请求发出时重置: 等待新的 INIT_DATA 建立预测基线。
+func prepare_enter_map() -> void:
+	_pred_ready = false
+	_input_history.clear()
+	_tick_accum = 0.0
+	_jump_queued = false
+	_reconcile_offset = Vector3.ZERO
+	_vel = Vector3.ZERO
+	# 重新估计服务器时钟 (重连/换服时避免旧时间轴导致远端插值冻结)
+	_server_clock_valid = false
+	_render_server_time_valid = false
+	_render_server_time = 0.0
+
+## 收到 INIT_DATA: 重置预测基线 (lastSeq 归零, 等待服务器从此 seq 继续确认)。
+func reset_prediction(pos: Vector3) -> void:
+	if _state == null:
+		return
+	_state.session["lastSeq"] = 0
+	_jump_queued = false
+	_tick_accum = 0.0
+	_input_history.clear()
+	_pred_pos = pos
+	_pred_prev_pos = pos
+	_pred_vy = 0.0
+	_pred_ready = true
+	_pred_last_acked_seq = 0
+	_reconcile_offset = Vector3.ZERO
+	_last_drift = 0.0
+	_vel = Vector3.ZERO
+	_state.session["lastDrift"] = 0.0
+	_state.session["driftGood"] = true
+	_state.store["localPos"] = pos
+	_state.store["serverPos"] = pos
+	_state.store["velY"] = {"v": 0.0}
+	_on_ground = true
+	_state.session["onGround"] = true
+	_cam_pos_set = false
+
+## 收到自身状态同步: 按 lastSeq 确认 + 从权威状态重放未确认输入 (rollback & replay)。
+func reconcile_self(server_pos: Vector3, server_vy: float, ack_seq: int) -> void:
+	if _state == null:
+		return
+	if not _pred_ready:
+		_pred_pos = server_pos
+		_pred_prev_pos = server_pos
+		_pred_vy = server_vy
+		_pred_ready = true
+		_pred_last_acked_seq = ack_seq
+		return
+	if ack_seq < _pred_last_acked_seq:
+		return  # 过期/乱序快照
+	var last_seq_sent := int(_state.session.get("lastSeq", 0))
+	if ack_seq > last_seq_sent:
+		return  # 确认号超过已发送输入 (异常)
+
+	# 移除服务器已确认的输入历史
+	while not _input_history.is_empty() and int(_input_history[0]["seq"]) <= ack_seq:
+		_input_history.pop_front()
+
+	var old_prev: Vector3 = _pred_prev_pos
+	var old_curr: Vector3 = _pred_pos
+
+	var replay := {"pos": server_pos, "vy": server_vy}
+	var new_prev: Vector3 = server_pos
+	var new_curr: Vector3 = server_pos
+	var new_vy: float = server_vy
+	if _input_history.is_empty():
+		new_curr = server_pos
+		new_prev = new_curr + old_prev - old_curr
+		new_vy = server_vy
+	else:
+		for i in range(_input_history.size()):
+			var cmd: Dictionary = _input_history[i]
+			if i == _input_history.size() - 1:
+				new_prev = replay["pos"]
+			_simulate_step(replay, float(cmd["x"]), float(cmd["z"]), bool(cmd["jump"]))
+		new_curr = replay["pos"]
+		new_vy = float(replay["vy"])
+	_pred_last_acked_seq = ack_seq
+
+	var err: Vector3 = new_curr - old_curr
+	var err_sq: float = err.length_squared()
+	_last_drift = sqrt(err_sq)
+	_state.session["lastDrift"] = _last_drift
+
+	if err_sq > Config.TELEPORT_SNAP_DIST_SQ:
+		# 重生/传送: 直接瞬移 (相机同时落位, 避免横跨地图飞行)
+		_pred_pos = new_curr
+		_pred_prev_pos = new_curr
+		_pred_vy = new_vy
+		_reconcile_offset = Vector3.ZERO
+		_cam_pos_set = false
+		return
+
+	# 视觉连续性: 把新旧预测在渲染时刻的差值吸收到平滑偏移, 指数衰减
+	var alpha: float = clampf(_tick_accum / Config.TICK_DT, 0.0, 1.0)
+	var old_vis: Vector3 = old_prev.lerp(old_curr, alpha)
+	var new_vis: Vector3 = new_prev.lerp(new_curr, alpha)
+	_reconcile_offset += old_vis - new_vis
+
+	_pred_pos = new_curr
+	_pred_prev_pos = new_prev
+	_pred_vy = new_vy
+
+## 收到状态同步的 serverTime 样本: 平滑估计服务器时钟偏移 (供远端快照插值)。
+func update_server_clock(server_time_ms: int) -> void:
+	if server_time_ms <= 0:
+		return
+	var now := float(Time.get_ticks_msec())
+	var sample := float(server_time_ms) - now
+	if not _server_clock_valid:
+		_server_clock_offset = sample
+		_server_clock_valid = true
+	else:
+		_server_clock_offset += (sample - _server_clock_offset) * 0.02
+
+## 当前服务器渲染时间轴 (ms, 单调递增, 固定延迟 INTERP_DELAY_MS)。
+func current_render_server_time() -> float:
+	var rt := float(Time.get_ticks_msec()) + _server_clock_offset - float(Config.INTERP_DELAY_MS)
+	if _render_server_time_valid and rt < _render_server_time:
+		return _render_server_time
+	_render_server_time = rt
+	_render_server_time_valid = true
+	return rt
+
+## 收到远端玩家状态同步: 推入服务器时间轴快照缓冲。
+func push_remote_state(pid: String, server_time_ms: int, local_pos: Vector3, vel: Vector3) -> void:
+	var buf: Motion.SnapshotBuffer = _remote_buffers.get(pid)
+	if buf == null:
+		buf = Motion.SnapshotBuffer.new()
+		_remote_buffers[pid] = buf
+	buf.push_snapshot(server_time_ms, local_pos, vel)
+
+## 远端玩家睡觉/传送等状态: 清空快照历史, 下一帧直接落位 (group 位置由调用方设置)。
+func snap_remote(pid: String, _local_pos: Vector3) -> void:
+	var buf: Motion.SnapshotBuffer = _remote_buffers.get(pid)
+	if buf == null:
+		buf = Motion.SnapshotBuffer.new()
+		_remote_buffers[pid] = buf
+	buf.reset_snap()
+	_remote_anim.erase(pid)
+
+## 本人睡觉/醒来: 冻结/重置预测 (服务器同步清空输入队列)。
+func on_self_sleep(sleeping: bool, local_pos: Vector3) -> void:
+	if _state == null:
+		return
+	_jump_queued = false
+	_tick_accum = 0.0
+	_input_history.clear()
+	_reconcile_offset = Vector3.ZERO
+	_vel = Vector3.ZERO
+	_cam_pos_set = false
+	if sleeping:
+		_pred_pos = local_pos
+		_pred_prev_pos = local_pos
+		_pred_vy = 0.0
+		_pred_ready = true
+		_state.store["localPos"] = local_pos
+		_state.store["serverPos"] = local_pos
+		_state.store["velY"] = {"v": 0.0}
 		_on_ground = true
 		_state.session["onGround"] = true
 	else:
-		_on_ground = false
-		_state.session["onGround"] = false
+		# 醒来: 以当前位置为基线继续预测
+		_pred_prev_pos = _pred_pos
+		_pred_vy = 0.0
+		_pred_ready = true
+		_state.store["velY"] = {"v": 0.0}
+		_on_ground = _pred_pos.y <= _ground_y() + 0.0001
+		_state.session["onGround"] = _on_ground
 
-	# 服务器权威校正: 误差过大 (重生/传送) 直接瞬移; 否则限时平滑逼近 (而非每帧永久拉扯)
-	var server_pos = _state.store.get("serverPos", Vector3.ZERO)
-	local_pos = _server_authority_move(local_pos, server_pos, delta)
-	_state.store["localPos"] = local_pos
+## 地图中心重新校准: 本地坐标整体平移 (-dx, -dz)。
+func shift_world(dx: float, dz: float) -> void:
+	_pred_pos.x -= dx
+	_pred_pos.z -= dz
+	_pred_prev_pos.x -= dx
+	_pred_prev_pos.z -= dz
+	if _cam_pos_set:
+		_cam_pos.x -= dx
+		_cam_pos.z -= dz
+	for uid in _remote_buffers.keys():
+		var buf: Motion.SnapshotBuffer = _remote_buffers[uid]
+		buf.shift(dx, dz)
+	for uid in _remote_anim.keys():
+		var anim: Dictionary = _remote_anim[uid]
+		var p = anim.get("prev_pos", null)
+		if typeof(p) == TYPE_VECTOR3:
+			var pv: Vector3 = p
+			anim["prev_pos"] = Vector3(pv.x - dx, pv.y, pv.z - dz)
 
-## 服务器权威校正: 偏差 > CORRECTION_SNAP 直接瞬移 (重生/传送),
-## 否则以 CORRECTION_BLEND 速率平滑逼近 — 误差小时几乎无感, 误差大时快速收敛。
-func _server_authority_move(local_pos: Vector3, server_pos: Vector3, delta: float) -> Vector3:
-	var dx = server_pos.x - local_pos.x
-	var dz = server_pos.z - local_pos.z
-	var dist_sq = dx * dx + dz * dz
-
-	if dist_sq > Config.TELEPORT_SNAP_DIST_SQ:
-		# 重生/传送: 直接落到服务器权威位置(含高度)并清零速度,
-		# 避免"像没死一样"平滑滑向出生点
-		_vel = Vector3.ZERO
-		return server_pos
-
-	# 平滑逼近: 速率 CORRECTION_BLEND (1/秒), 帧率无关
-	local_pos.x = Motion.smooth(local_pos.x, server_pos.x, Config.CORRECTION_BLEND, delta)
-	local_pos.z = Motion.smooth(local_pos.z, server_pos.z, Config.CORRECTION_BLEND, delta)
-	return local_pos
-
-## AABB 碰撞解析: 每次把重叠按 X/Z 中穿透较浅的一轴完全移出,
-## 保证人物绝不进入墙体/建筑, 也不会从墙角滑穿到墙外; 贴墙时可平滑滑动。
+## AABB 碰撞解析 (XZ 平面最小穿透轴): 每次把重叠按 X/Z 中穿透较浅的一轴完全移出。
+## 与服务器 Map3DPhysics.PlayerCollide 完全一致 (仅 X/Z, 不含 Y 判定, 半径一致),
+## 保证本地预测与服务器逐 tick 一致; 贴墙时可平滑滑动, 不可穿墙。
 func _collide(pos: Vector3) -> Vector3:
 	var obstacles = _state.store.get("obstacles", [])
-	var player_radius: float = Config.PLAYER_RADIUS
+	var r: float = Config.PLAYER_RADIUS
 
 	for o in obstacles:
 		var mesh: MeshInstance3D = o.get("mesh")
@@ -298,15 +587,13 @@ func _collide(pos: Vector3) -> Vector3:
 			continue
 		var box_pos: Vector3 = mesh.position
 		var box_half: Vector3 = o.get("half", Vector3.ZERO)
-		var hx = box_half.x + player_radius
-		var hy = box_half.y + 10
-		var hz = box_half.z + player_radius
 		var dx = pos.x - box_pos.x
-		var dy = pos.y - box_pos.y
 		var dz = pos.z - box_pos.z
-		if abs(dx) < hx and abs(dy) < hy and abs(dz) < hz:
-			var px = hx - abs(dx)
-			var pz = hz - abs(dz)
+		var hx = box_half.x + r
+		var hz = box_half.z + r
+		if absf(dx) < hx and absf(dz) < hz:
+			var px = hx - absf(dx)
+			var pz = hz - absf(dz)
 			if px < pz:
 				if dx > 0.0:
 					pos.x += px
@@ -426,7 +713,7 @@ func _tpp_camera_transform(player_pos: Vector3, yaw: float, pitch: float) -> Dic
 		center.z + behind.z * offset_horiz)
 
 	# 地面约束 (安全网): 相机最低不能低于地面 + 0.3 (避免贴地/穿地)
-	var ground_y: float = float(_state.session.get("GROUND_Y", Config.GROUND_Y_DEFAULT)) if _state else Config.GROUND_Y_DEFAULT
+	var ground_y: float = _ground_y()
 	var min_cam_y := ground_y + 0.3
 	if result.y < min_cam_y:
 		result.y = min_cam_y
@@ -506,7 +793,7 @@ func _ray_obstruction(from: Vector3, dir: Vector3, max_dist: float) -> float:
 
 	return obstruction
 
-## 本地角色模型驱动 (第三人称): 位置/朝向直接跟随本地玩家状态, 动画由速度模型驱动。
+## 本地角色模型驱动 (第三人称): 位置/朝向直接跟随本地玩家状态, 动画由预测速度驱动。
 ## 第一人称下隐藏 (视角模型已接管画面), 避免相机穿进身体内部。
 func _update_local_avatar(my_id: String, players: Dictionary, now: float, delta: float) -> void:
 	if my_id.is_empty() or not players.has(my_id):
@@ -529,7 +816,7 @@ func _update_local_avatar(my_id: String, players: Dictionary, now: float, delta:
 	if not group.visible:
 		group.visible = true
 
-	# ---- 位置: 直接跟随本地玩家 (本地状态无网络延迟, 无需快照插值) ----
+	# ---- 位置: 直接跟随本地预测位置 (渲染插值 + 平滑校正偏移) ----
 	var lpos: Vector3 = _state.store.get("localPos", Vector3.ZERO)
 	group.position = lpos
 
@@ -539,13 +826,10 @@ func _update_local_avatar(my_id: String, players: Dictionary, now: float, delta:
 		yaw = float(_state.session.get("yaw", 0.0))
 	group.rotation.y = yaw
 
-	# ---- 动画: 本地速度模型驱动骨骼 (走/跑/跳/落地/待机) ----
+	# ---- 动画: 本地预测速度驱动骨骼 (走/跑/跳/落地/待机) ----
 	var h_speed := Vector2(_vel.x, _vel.z).length()
 	var speed_norm := clampf(h_speed / Config.MOVE_SPEED, 0.0, 1.0)
-	var vel_y: float = 0.0
-	var vel_y_dict = _state.store.get("velY", {"v": 0.0})
-	if typeof(vel_y_dict) == TYPE_DICTIONARY:
-		vel_y = float(vel_y_dict.get("v", 0.0))
+	var vel_y: float = _pred_vy
 	var on_ground := _on_ground
 
 	var rig: Dictionary = pm.get("rig", {})
@@ -567,7 +851,7 @@ func _update_player_models_delta(delta: float) -> void:
 
 	var now := Time.get_ticks_msec() / 1000.0
 
-	# 本地角色模型 (第三人称下可见, 由本地状态驱动)
+	# 本地角色模型 (第三人称下可见, 由本地预测状态驱动)
 	_update_local_avatar(my_id, players, now, delta)
 
 	# 清理已离开玩家的快照缓冲
@@ -579,6 +863,11 @@ func _update_player_models_delta(delta: float) -> void:
 		_remote_buffers.erase(uid)
 		_remote_anim.erase(uid)
 
+	var render_time_ready := _server_clock_valid
+	var render_time := 0
+	if render_time_ready:
+		render_time = int(current_render_server_time())
+
 	for uid in players.keys():
 		if uid == my_id:
 			continue
@@ -587,41 +876,33 @@ func _update_player_models_delta(delta: float) -> void:
 			continue
 		var group: Node3D = pm.get("group")
 
-		# 快照缓冲: 记录带时间戳的位置快照
 		var buf: Motion.SnapshotBuffer = _remote_buffers.get(uid)
 		if buf == null:
-			buf = Motion.SnapshotBuffer.new()
-			_remote_buffers[uid] = buf
-		var target_pos: Vector3 = pm.get("target_pos", Vector3.ZERO)
-		buf.push(now, target_pos)
+			continue
+		if not render_time_ready:
+			continue
 
-		# 固定延迟插值: 渲染"过去"的快照, 消除包到达抖动
-		var render_t := now - Config.REMOTE_INTERP_DELAY
-		var sampled := buf.sample(render_t)
+		var sampled: Dictionary = buf.sample(render_time, _ground_y())
 		if sampled.is_empty():
 			continue
 
 		var interp_pos: Vector3 = sampled["pos"]
-		var move_dir: Vector3 = sampled["dir"]
-
-		# 位置突变检测 (重生/传送): 直接同步而非插值
-		var group_pos: Vector3 = group.position
-		var dist_sq = (interp_pos.x - group_pos.x) * (interp_pos.x - group_pos.x) + (interp_pos.z - group_pos.z) * (interp_pos.z - group_pos.z)
-
-		if dist_sq > Config.TELEPORT_SNAP_DIST_SQ:
+		if buf.force_snap:
+			# 首次出现/传送/重生/睡觉: 直接落位
 			group.position = interp_pos
+			buf.force_snap = false
 		else:
-			# 插值位置再经一层平滑 (消除快照区间边界的折角)
-			group.position = Motion.smooth_vec(group.position, interp_pos, 20.0, delta)
-		group.position = _collide(group.position)
+			var prev_pos: Vector3 = group.position
+			var next_pos: Vector3 = _collide(interp_pos)
+			group.position = next_pos
+			var ddx: float = next_pos.x - prev_pos.x
+			var ddz: float = next_pos.z - prev_pos.z
+			if ddx * ddx + ddz * ddz > 1e-8:
+				var target_rot := atan2(ddx, ddz)
+				group.rotation.y = Motion.smooth_angle(group.rotation.y, target_rot, 12.0, delta)
 
-		# 朝向: 从插值移动方向推导; 静止时保持当前朝向 (不更新)
-		if move_dir.length_squared() > 0.0001:
-			var target_rot := atan2(move_dir.x, move_dir.z)
-			group.rotation.y = Motion.smooth_angle(group.rotation.y, target_rot, 12.0, delta)
-
-		# ---- 动画驱动: 从快照差分推导移动状态, 驱动骨骼动画 ----
-		_update_remote_avatar_anim(uid, pm, interp_pos, now, delta)
+		# ---- 动画驱动: 从插值位置差分推导移动状态, 驱动骨骼动画 ----
+		_update_remote_avatar_anim(uid, pm, group.position, now, delta)
 
 		# 墙体遮挡: 视线被建筑挡住时隐藏敌人, 防止"隔墙透视"
 		if camera:
@@ -634,16 +915,15 @@ func _update_player_models_delta(delta: float) -> void:
 				var wall_hits = _ray_intersects_obstacles(eye_pos, direction, target_dist - 0.2)
 				group.visible = not wall_hits
 
-## 远端玩家动画: 从原始位置差分直接推导速度/着地状态, 驱动程序化骨骼动画。
+## 远端玩家动画: 从插值位置差分直接推导速度/着地状态, 驱动程序化骨骼动画。
 ## 速度归一化到 MOVE_SPEED (0=静止, 1=满速); 着地判定基于 y 相对地面阈值。
-## 注意: 服务器只同步位置, 不同步"是否在移动", 因此必须从位置差分推导移动状态。
 func _update_remote_avatar_anim(uid: String, pm: Dictionary, interp_pos: Vector3, now: float, delta: float) -> void:
 	var anim: Dictionary = _remote_anim.get(uid, {})
 	if anim.is_empty():
 		anim = {"prev_pos": interp_pos, "prev_time": now, "speed": 0.0, "vel_y": 0.0}
 		_remote_anim[uid] = anim
 
-	# 从原始位置差分直接推导速度 (不经过额外平滑, 响应最快)
+	# 从插值位置差分直接推导速度 (不经过额外平滑, 响应最快)
 	var dt: float = now - float(anim.get("prev_time", now))
 	if dt <= 0.0:
 		dt = 1.0 / 60.0
@@ -659,7 +939,7 @@ func _update_remote_avatar_anim(uid: String, pm: Dictionary, interp_pos: Vector3
 	anim["prev_pos"] = interp_pos
 	anim["prev_time"] = now
 
-	var on_ground: bool = interp_pos.y <= 0.15
+	var on_ground: bool = interp_pos.y <= _ground_y() + 0.15
 	var rig: Dictionary = pm.get("rig", {})
 	if rig.is_empty():
 		return
@@ -671,80 +951,8 @@ func _update_remote_avatar_anim(uid: String, pm: Dictionary, interp_pos: Vector3
 		"time": now,
 	}, delta)
 
-func _send_input_to_server() -> void:
-	if _state == null:
-		return
-	if not _state.session.get("entered_map", false):
-		return
-	if _state.session.get("selfId", null) == null:
-		return
-	if _state.session.get("selfSleeping", false):
-		return
-
-	var yaw: float = _state.session.get("yaw", 0.0)
-	var _f = Vector3(sin(yaw), 0, cos(yaw))
-	var _r = Vector3(cos(yaw), 0, -sin(yaw))
-	var mv = compute_move(_f, _r)
-	var my = 0.0
-	if not _on_ground and _get_vel_y() > 0:
-		my = Config.INPUT_SEND_SPEED
-	elif _is_shift_pressed() or _is_crouch_pressed():
-		my = -Config.INPUT_SEND_SPEED
-
-	# 本地预测方向探测: 权威碰撞(防穿墙)在服务器执行, 客户端用服务器下发的同一份盒数据做本地预测。
-	# 从本机当前位置向 X / Z 各轴独立做小步探测, 被 collide 推回 = 该轴有墙 → 该轴方向置零,
-	# 只把可通行方向发给服务器, 使本机预测与服务器权威位置在贴墙时保持一致(漂移最小)。
-	var PROBE := 1.0  # ≥ 服务器单帧最大位移，确保服务器不会冲过探测范围
-	var dir_x = mv.dx * mv.mag
-	var dir_z = mv.dz * mv.mag
-
-	if abs(dir_x) > 0.001:
-		var test_pos = _state.store.get("localPos", Vector3.ZERO)
-		test_pos.x += sign(dir_x) * PROBE
-		var before_x = test_pos.x
-		test_pos = _collide(test_pos)
-		if abs(test_pos.x - before_x) > 0.001:
-			dir_x = 0.0
-
-	if abs(dir_z) > 0.001:
-		var test_pos_z = _state.store.get("localPos", Vector3.ZERO)
-		test_pos_z.z += sign(dir_z) * PROBE
-		var before_z = test_pos_z.z
-		test_pos_z = _collide(test_pos_z)
-		if abs(test_pos_z.z - before_z) > 0.001:
-			dir_z = 0.0
-
-	var send_x = round(dir_x * Config.INPUT_SEND_SPEED)
-	var send_z = round(dir_z * Config.INPUT_SEND_SPEED)
-	var send_y = round(my)
-
-	var msg := {
-		"dirX": send_x,
-		"dirY": send_y,
-		"dirZ": send_z,
-		"seq": _state.session.get("lastSeq", 0) + 1,
-		"clientTime": Time.get_ticks_msec(),
-	}
-	_state.session["lastSeq"] = int(_state.session.get("lastSeq", 0)) + 1
-	if _net:
-		_net.send("ProtoCSReqMap3DInput", msg, ProtoCmdScript.ProtoCmd.CS_REQ_MAP3D_INPUT)
-
 func _get_vel_y() -> float:
-	var vel_y = _state.store.get("velY", {"v": 0.0})
-	if typeof(vel_y) == TYPE_DICTIONARY:
-		return vel_y.v
-	return 0.0
-
-func _is_shift_pressed() -> bool:
-	if _is_typing_in_text_input():
-		return false
-	return Input.is_key_pressed(KEY_SHIFT)
-
-func _is_crouch_pressed() -> bool:
-	var crouch = _state.store.get("crouch", {"on": false})
-	if typeof(crouch) == TYPE_DICTIONARY:
-		return crouch.get("on", false)
-	return false
+	return _pred_vy
 
 ## 当前是否有文本输入框 (聊天/控制台的 LineEdit) 获得键盘焦点。
 ## 此时按键应视为"打字", 不驱动角色移动 (与 HTML 版 e.target.tagName === INPUT 守卫一致)。
@@ -810,7 +1018,7 @@ func create_player_mesh(is_self: bool, pid: String) -> Dictionary:
 	if _scene and group:
 		_scene.add_child(group)
 		# 场景使用本地坐标 (x/z 已减去地图中心), 初始位置为本机原点;
-		# 远端玩家的实际位置由状态同步的 target_pos 驱动。
+		# 远端玩家的实际位置由状态同步的快照插值驱动。
 		group.position = Vector3.ZERO
 
 	return result

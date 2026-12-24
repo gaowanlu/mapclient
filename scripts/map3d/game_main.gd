@@ -286,6 +286,8 @@ func _on_btn_enter_pressed() -> void:
 	
 	if Config.DEBUG_LOG:
 		print("[EnterMap] → 发送进入地图请求: mapId=" + str(map_id))
+	if _player_controller and _player_controller.has_method("prepare_enter_map"):
+		_player_controller.prepare_enter_map()
 	var msg := {
 		"mapId": map_id,
 	}
@@ -407,11 +409,8 @@ func _on_rtt_timer_timeout() -> void:
 	if not _state.session.get("entered_map", false):
 		return
 
-	var last_seq: int = _state.session.get("lastSeq")
-	if last_seq == null:
-		last_seq = 0
-	_state.session["lastSeq"] = int(last_seq) + 1
-
+	# 注意: lastSeq 由固定步预测 tick 独占递增 (输入 seq 即服务器 ack 确认号),
+	# 心跳不得改动 lastSeq, 否则会跳过输入序号并破坏预测回滚。
 	var msg := {
 		"clientTime": Time.get_ticks_msec(),
 	}
@@ -422,13 +421,19 @@ func _on_message_init_data(_cmd: int, payload: PackedByteArray) -> void:
 	if data.is_empty():
 		return
 
+	# 服务器坐标/尺寸协议: 出生点绝对坐标×1000; 地图尺寸为绝对尺寸。
 	# 首次收到位置时检测坐标基准: 服务器返回绝对坐标(约 500000)则建立本地偏移。
 	# 注意: 玩家可能出生在环状防重叠偏移点上(不等于地图中心), 此处只是临时锚点,
 	# MAP_DATA 下发地图中心绝对坐标后会重新校准并平移已放置的位置。
-	# y 锚点取出生点高度(= 服务器地面绝对高度), 本地地面即 0; 服务器 y 不按 MAP_DATA_SCALE 缩放。
-	var world_x: float = float(data.get("x", 0))
-	var world_y: float = float(data.get("y", 0))
-	var world_z: float = float(data.get("z", 0))
+	# y 锚点取出生点高度(= 服务器地面绝对高度), 本地地面即 0。
+	var world_x: float = float(data.get("x", 0)) / float(Config.MAP_DATA_SCALE)
+	var world_y: float = float(data.get("y", 0)) / float(Config.MAP_DATA_SCALE)
+	var world_z: float = float(data.get("z", 0)) / float(Config.MAP_DATA_SCALE)
+
+	_state.session["mapSize"] = Vector3(
+		float(data.get("xSize", 0)),
+		float(data.get("ySize", 0)),
+		float(data.get("zSize", 0)))
 
 	if not _state.session.get("offsetReady", false) and (abs(world_x) > 10000 or abs(world_z) > 10000):
 		var coord_offset = _state.store.get("coordOffset", {"x": 0.0, "y": 0.0, "z": 0.0})
@@ -454,6 +459,8 @@ func _on_message_init_data(_cmd: int, payload: PackedByteArray) -> void:
 	_state.session["selfId"] = str(data.get("userId", ""))
 	_state.session["entered_map"] = true
 	_state.session["current_id"] = str(data.get("userId", ""))
+	_state.session["selfSleeping"] = false
+	_state.session["selfSleepBedId"] = null
 
 	var players = _state.store.get("players", {})
 	var my_id = _my_id()
@@ -471,6 +478,10 @@ func _on_message_init_data(_cmd: int, payload: PackedByteArray) -> void:
 		if pm.get("target_pos") != null:
 			pm["target_pos"] = local_pos
 
+	# 重置本地预测基线 (lastSeq 归零, 与服务器新玩家 lastSeq=0 对齐)
+	if _player_controller and _player_controller.has_method("reset_prediction"):
+		_player_controller.reset_prediction(local_pos)
+
 	if _world_builder:
 		_world_builder.build_map_from_server(data)
 
@@ -486,6 +497,12 @@ func _on_message_state_data(_cmd: int, payload: PackedByteArray) -> void:
 	var players: Dictionary = _state.store.get("players", {})
 	var offset_ready: bool = _state.session.get("offsetReady", false)
 	var coord_offset: Dictionary = _state.store.get("coordOffset", {"x": 0.0, "y": 0.0, "z": 0.0})
+	var server_time := int(data.get("serverTime", 0))
+	var scale := float(Config.MAP_DATA_SCALE)
+
+	# 服务器时间样本 → 远端玩家快照插值的服务器时间轴
+	if _player_controller and _player_controller.has_method("update_server_clock"):
+		_player_controller.update_server_clock(server_time)
 
 	if _ui:
 		_ui.update_online(players_data.size())
@@ -498,9 +515,13 @@ func _on_message_state_data(_cmd: int, payload: PackedByteArray) -> void:
 			continue
 		current_ids.append(pid)
 
-		var world_x := float(pd.get("x", 0))
-		var world_y := float(pd.get("y", 0))
-		var world_z := float(pd.get("z", 0))
+		# 协议坐标/速度均为 ×1000 整数, 还原为世界单位
+		var world_x := float(pd.get("x", 0)) / scale
+		var world_y := float(pd.get("y", 0)) / scale
+		var world_z := float(pd.get("z", 0)) / scale
+		var vx := float(pd.get("vX", 0)) / scale
+		var vy := float(pd.get("vY", 0)) / scale
+		var vz := float(pd.get("vZ", 0)) / scale
 		var hp := int(pd.get("hp", 200))
 		var max_hp := int(pd.get("maxHp", 200))
 
@@ -525,8 +546,11 @@ func _on_message_state_data(_cmd: int, payload: PackedByteArray) -> void:
 				new_group.position = local_pos
 
 		if is_local:
-			# 本地玩家: serverPos 用于服务器权威校正; 位置本身由本地预测推进。
+			# 本地玩家: serverPos 为服务器权威位置; 位置本身由本地确定性预测推进。
 			_state.store["serverPos"] = local_pos
+			if not _state.session.get("selfSleeping", false) and _player_controller:
+				if _player_controller.has_method("reconcile_self"):
+					_player_controller.reconcile_self(local_pos, vy, int(pd.get("lastSeq", 0)))
 
 			var old_hp := int(_state.session.get("myHp", 0))
 			_state.session["myHp"] = hp
@@ -542,6 +566,8 @@ func _on_message_state_data(_cmd: int, payload: PackedByteArray) -> void:
 		else:
 			var pm: Dictionary = players[pid]
 			pm["target_pos"] = local_pos
+			if _player_controller and _player_controller.has_method("push_remote_state"):
+				_player_controller.push_remote_state(pid, server_time, local_pos, Vector3(vx, vy, vz))
 
 			var old_hp := int(pm.get("hp", 0))
 			pm["hp"] = hp
@@ -653,6 +679,10 @@ func _on_message_map_data(_cmd: int, payload: PackedByteArray) -> void:
 					pm["target_pos"].x -= dx
 					pm["target_pos"].z -= dz
 
+			# 本地预测位置与远端快照缓冲同步平移 (与服务器本地坐标基准保持一致)
+			if _player_controller and _player_controller.has_method("shift_world"):
+				_player_controller.shift_world(dx, dz)
+
 			if _ui:
 				_ui.log("✓ 坐标校准(地图中心): (" + str(center_x) + "," + str(center_z) + ")→(0,0), 平移已放置位置 (" + str(-dx) + "," + str(-dz) + ")")
 
@@ -671,25 +701,33 @@ func _on_message_sleep(_cmd: int, payload: PackedByteArray) -> void:
 	if _world_builder:
 		_world_builder.set_bed_sleeper(bed_id, user_id if sleeping else null)
 
+	# NOTIFY_SLEEP 坐标: 绝对坐标×1000 (上床与下床都携带当前权威位置)
+	var scale := float(Config.MAP_DATA_SCALE)
+	var raw_x: float = float(data.get("x", 0)) / scale
+	var raw_y: float = float(data.get("y", 0)) / scale
+	var raw_z: float = float(data.get("z", 0)) / scale
+	var local_pos := Vector3(raw_x, raw_y, raw_z)
+	if _state.session.get("offsetReady", false):
+		local_pos = _loc(raw_x, raw_y, raw_z)
+
 	if user_id == _my_id() or user_id == _state.session.get("selfId", null):
 		var will_sleep = sleeping
 		_state.session["selfSleeping"] = will_sleep
 		_state.session["selfSleepBedId"] = bed_id if will_sleep else null
 
+		if _player_controller and _player_controller.has_method("on_self_sleep"):
+			_player_controller.on_self_sleep(will_sleep, local_pos)
+
+		var players: Dictionary = _state.store.get("players", {})
+		if players.has(user_id) and players[user_id].get("group") and is_instance_valid(players[user_id]["group"]):
+			players[user_id]["group"].position = local_pos
+		if players.has(user_id):
+			if players[user_id].get("prev_pos") != null:
+				players[user_id]["prev_pos"] = local_pos
+			if players[user_id].get("target_pos") != null:
+				players[user_id]["target_pos"] = local_pos
+
 		if will_sleep:
-			var world_x: float = float(data.get("x", 0))
-			var world_y: float = float(data.get("y", 0))
-			var world_z: float = float(data.get("z", 0))
-			var local_pos = _state.store.get("localPos", Vector3.ZERO)
-			if _state.session.get("offsetReady", false):
-				var coord_offset = _state.store.get("coordOffset", {"x": 0.0, "y": 0.0, "z": 0.0})
-				local_pos.x = world_x - coord_offset.x
-				local_pos.y = world_y - coord_offset.get("y", 0.0)
-				local_pos.z = world_z - coord_offset.z
-			else:
-				local_pos.x = world_x
-				local_pos.y = world_y
-				local_pos.z = world_z
 			_state.store["localPos"] = local_pos
 			_state.store["serverPos"] = local_pos
 			var vel_y = _state.store.get("velY", {"v": 0.0})
@@ -709,6 +747,18 @@ func _on_message_sleep(_cmd: int, payload: PackedByteArray) -> void:
 					view_model.visible = true
 			if _ui:
 				_ui.update_sleep_ui(false)
+	else:
+		var players: Dictionary = _state.store.get("players", {})
+		if players.has(user_id):
+			var pm: Dictionary = players[user_id]
+			if pm.get("group") and is_instance_valid(pm["group"]):
+				pm["group"].position = local_pos
+			if pm.get("prev_pos") != null:
+				pm["prev_pos"] = local_pos
+			if pm.get("target_pos") != null:
+				pm["target_pos"] = local_pos
+		if _player_controller and _player_controller.has_method("snap_remote"):
+			_player_controller.snap_remote(user_id, local_pos)
 
 ## 坐标转换: 服务器绝对坐标 → 本地坐标 (y 减去地面绝对高度)
 func _loc(x: float, y: float, z: float) -> Vector3:

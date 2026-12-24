@@ -579,14 +579,12 @@ func update_coord_panel(dt: float) -> void:
 			_drift_val.text = "—"
 		return
 
-	# 漂移采样: |本机预测 - 服务器权威|
-	var local_pos: Vector3 = store.get("localPos", Vector3.ZERO)
-	var server_pos: Vector3 = store.get("serverPos", Vector3.ZERO)
-	var drift := local_pos.distance_to(server_pos)
-	session["lastDrift"] = drift
+	# 漂移指标: 使用回滚重放时的预测误差 (同一 seq 的本机预测 vs 服务器权威),
+	# 由 player_controller.reconcile_self 写入, 不受网络延迟影响。
+	var drift: float = float(session.get("lastDrift", 0.0))
 
 	# 更新漂移值颜色 (good=signal, warn=amber)
-	var drift_good: bool = drift < 3.0
+	var drift_good: bool = drift < Config.DRIFT_GOOD_THRESHOLD
 	session["driftGood"] = drift_good
 	if _drift_val:
 		_drift_val.text = "%.1f" % drift
@@ -607,6 +605,8 @@ func update_coord_panel(dt: float) -> void:
 		_drift_meter.queue_redraw()
 
 	# 更新坐标显示
+	var local_pos: Vector3 = store.get("localPos", Vector3.ZERO)
+	var server_pos: Vector3 = store.get("serverPos", Vector3.ZERO)
 	if _cp_self_id:
 		_cp_self_id.text = "我的ID: %s" % [self_id]
 	if _cp_self_local:

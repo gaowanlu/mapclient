@@ -1,21 +1,24 @@
 # config.gd — 常量配置
 
-# ---- 战斗 / 移动 ----
+# ---- 战斗 / 移动 (与服务器 Map3DPhysicsLogic 保持确定性一致) ----
 const SHOOT_DIST := 200           ## 射程 (世界单位)
 const SHOOT_COOLDOWN := 140     ## 射击冷却 (ms)
-const MOVE_SPEED := 7           ## 移动速度 (单位/秒)
+const MOVE_SPEED := 7           ## 移动速度 (单位/秒, 服务器 maxSpeed=7)
 const GRAVITY := 28
 const JUMP_SPEED := 10
-const INPUT_SEND_SPEED := 2    ## 输入发送方向量化步长
+const PLAYER_RADIUS := 1.0    ## 玩家碰撞半径 (与服务器 bodyRadius=1.0 一致, 保证预测确定性)
 const TELEPORT_SNAP_DIST_SQ := 25 ## 位置突变检测阈值 (平方, 世界单位): 5 世界单位
 const EYE_HEIGHT := 2.0       ## 视点高度
-const PLAYER_RADIUS := 0.6    ## 玩家碰撞半径
 
-# ---- 移动手感 (商业级平滑) ----
-const MOVE_GROUND_ACCEL := 14.0  ## 地面加速度 (1/秒): 速度向目标值指数收敛的速率
-const MOVE_AIR_ACCEL := 5.0     ## 空中加速度 (1/秒): 空中控制更弱, 保留地面积累的动量
-const MOVE_GROUND_FRICTION := 12.0 ## 地面摩擦 (1/秒): 松键后速度衰减的速率
-const MOVE_AIR_FRICTION := 1.5    ## 空中摩擦 (1/秒): 空中几乎无摩擦, 保留动量
+# ---- 固定步确定性预测 (与服务器 20Hz 固定 tick 对齐) ----
+const TICK_MS := 50                      ## 服务器固定步长 (ms)
+const TICK_DT := 0.05                    ## 固定步长 (秒)
+const MAX_PREDICTION_STEPS := 4          ## 单帧最多追帧预测步数 (同服务器 MAX_INPUT_CREDIT)
+const INPUT_MOVE_SCALE := 1000           ## 输入移动向量量化: 方向×1000 (模长≤1000)
+const MAX_INPUT_HISTORY := 256           ## 未确认输入历史上限
+const RECONCILE_SMOOTH_RATE := 12.0      ## 回滚校正视觉偏移指数衰减速率 (1/秒)
+
+# ---- 相机 / 视觉手感 ----
 const CAM_POS_SMOOTH := 22.0   ## 相机位置平滑 (1/秒): 越大越紧跟, 越小越拖尾
 const CAM_ROT_SMOOTH := 30.0   ## 相机角度平滑 (1/秒)
 const HEADBOB_FREQ := 9.0     ## 头部晃动频率 (Hz, 随移动速度缩放)
@@ -25,9 +28,12 @@ const LAND_IMPACT := 0.12     ## 落地镜头下沉 (世界单位)
 const LAND_IMPACT_DECAY := 10.0 ## 落地冲击恢复 (1/秒)
 const SPEED_FOV := 6.0         ## 速度 FOV 加成 (度, 满速时)
 
-# ---- 网络移动平滑 ----
-const CORRECTION_BLEND := 12.0  ## 服务器校正混合 (1/秒): 误差 < 阈值时平滑逼近的速率
-const REMOTE_INTERP_DELAY := 0.100 ## 远端玩家固定插值延迟 (秒): 渲染"过去"的快照
+# ---- 网络同步 (远端玩家服务器时间轴快照插值) ----
+const INTERP_DELAY_MS := 120     ## 远端玩家快照插值缓冲延迟 (ms): 渲染"过去"的服务器时间
+const INTERP_EXTRAP_MAX_MS := 120 ## 快照不足时最大外推时长 (ms)
+const INTERP_MAX_SNAPSHOTS := 30 ## 远端玩家快照缓冲上限
+const REMOTE_SNAP_DIST_SQ := 9.0 ## 远端快照跳变阈值 (平方, 世界单位): 3 世界单位 (重生/传送)
+const DRIFT_GOOD_THRESHOLD := 1.0 ## 漂移仪表良好阈值 (预测误差, 世界单位)
 
 # ---- 地图 ----
 const MAP_DATA_SCALE := 1000   ## 服务器坐标缩放: 本地单位×1000
@@ -53,8 +59,7 @@ const CHAT_MAX_LEN := 120
 const CHAT_LINE_MAX := 60
 
 # ---- 网络 ----
-const RTT_INTERVAL := 2500    ## RTT 探测间隔 (ms)
-const INPUT_SEND_INTERVAL := 80 ## 输入发送间隔 (ms)
+const RTT_INTERVAL := 1500    ## RTT 探测间隔 (ms, 与 HTML 客户端对齐)
 
 # ---- 调试 ----
 const DEBUG_LOG := false        ## 调试日志开关 (true=输出详细日志, false=静默运行)

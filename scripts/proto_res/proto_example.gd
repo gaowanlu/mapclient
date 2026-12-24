@@ -2025,71 +2025,32 @@ class ProtoCSReqMap3DInput:
 	func _init():
 		var service
 		
-		__dirX = PBField.new("dirX", PB_DATA_TYPE.INT32, PB_RULE.OPTIONAL, 1, true, DEFAULT_VALUES_3[PB_DATA_TYPE.INT32])
-		service = PBServiceField.new()
-		service.field = __dirX
-		data[__dirX.tag] = service
-		
-		__dirY = PBField.new("dirY", PB_DATA_TYPE.INT32, PB_RULE.OPTIONAL, 2, true, DEFAULT_VALUES_3[PB_DATA_TYPE.INT32])
-		service = PBServiceField.new()
-		service.field = __dirY
-		data[__dirY.tag] = service
-		
-		__dirZ = PBField.new("dirZ", PB_DATA_TYPE.INT32, PB_RULE.OPTIONAL, 3, true, DEFAULT_VALUES_3[PB_DATA_TYPE.INT32])
-		service = PBServiceField.new()
-		service.field = __dirZ
-		data[__dirZ.tag] = service
-		
-		__seq = PBField.new("seq", PB_DATA_TYPE.UINT32, PB_RULE.OPTIONAL, 4, true, DEFAULT_VALUES_3[PB_DATA_TYPE.UINT32])
+		__seq = PBField.new("seq", PB_DATA_TYPE.UINT32, PB_RULE.OPTIONAL, 1, true, DEFAULT_VALUES_3[PB_DATA_TYPE.UINT32])
 		service = PBServiceField.new()
 		service.field = __seq
 		data[__seq.tag] = service
 		
-		__clientTime = PBField.new("clientTime", PB_DATA_TYPE.UINT64, PB_RULE.OPTIONAL, 5, true, DEFAULT_VALUES_3[PB_DATA_TYPE.UINT64])
+		__clientTime = PBField.new("clientTime", PB_DATA_TYPE.UINT64, PB_RULE.OPTIONAL, 2, true, DEFAULT_VALUES_3[PB_DATA_TYPE.UINT64])
 		service = PBServiceField.new()
 		service.field = __clientTime
 		data[__clientTime.tag] = service
 		
+		__moveX = PBField.new("moveX", PB_DATA_TYPE.INT32, PB_RULE.OPTIONAL, 3, true, DEFAULT_VALUES_3[PB_DATA_TYPE.INT32])
+		service = PBServiceField.new()
+		service.field = __moveX
+		data[__moveX.tag] = service
+		
+		__moveZ = PBField.new("moveZ", PB_DATA_TYPE.INT32, PB_RULE.OPTIONAL, 4, true, DEFAULT_VALUES_3[PB_DATA_TYPE.INT32])
+		service = PBServiceField.new()
+		service.field = __moveZ
+		data[__moveZ.tag] = service
+		
+		__jump = PBField.new("jump", PB_DATA_TYPE.BOOL, PB_RULE.OPTIONAL, 5, true, DEFAULT_VALUES_3[PB_DATA_TYPE.BOOL])
+		service = PBServiceField.new()
+		service.field = __jump
+		data[__jump.tag] = service
+		
 	var data = {}
-	
-	var __dirX: PBField
-	func has_dirX() -> bool:
-		if __dirX.value != null:
-			return true
-		return false
-	func get_dirX() -> int:
-		return __dirX.value
-	func clear_dirX() -> void:
-		data[1].state = PB_SERVICE_STATE.UNFILLED
-		__dirX.value = DEFAULT_VALUES_3[PB_DATA_TYPE.INT32]
-	func set_dirX(value : int) -> void:
-		__dirX.value = value
-	
-	var __dirY: PBField
-	func has_dirY() -> bool:
-		if __dirY.value != null:
-			return true
-		return false
-	func get_dirY() -> int:
-		return __dirY.value
-	func clear_dirY() -> void:
-		data[2].state = PB_SERVICE_STATE.UNFILLED
-		__dirY.value = DEFAULT_VALUES_3[PB_DATA_TYPE.INT32]
-	func set_dirY(value : int) -> void:
-		__dirY.value = value
-	
-	var __dirZ: PBField
-	func has_dirZ() -> bool:
-		if __dirZ.value != null:
-			return true
-		return false
-	func get_dirZ() -> int:
-		return __dirZ.value
-	func clear_dirZ() -> void:
-		data[3].state = PB_SERVICE_STATE.UNFILLED
-		__dirZ.value = DEFAULT_VALUES_3[PB_DATA_TYPE.INT32]
-	func set_dirZ(value : int) -> void:
-		__dirZ.value = value
 	
 	var __seq: PBField
 	func has_seq() -> bool:
@@ -2099,7 +2060,7 @@ class ProtoCSReqMap3DInput:
 	func get_seq() -> int:
 		return __seq.value
 	func clear_seq() -> void:
-		data[4].state = PB_SERVICE_STATE.UNFILLED
+		data[1].state = PB_SERVICE_STATE.UNFILLED
 		__seq.value = DEFAULT_VALUES_3[PB_DATA_TYPE.UINT32]
 	func set_seq(value : int) -> void:
 		__seq.value = value
@@ -2112,10 +2073,49 @@ class ProtoCSReqMap3DInput:
 	func get_clientTime() -> int:
 		return __clientTime.value
 	func clear_clientTime() -> void:
-		data[5].state = PB_SERVICE_STATE.UNFILLED
+		data[2].state = PB_SERVICE_STATE.UNFILLED
 		__clientTime.value = DEFAULT_VALUES_3[PB_DATA_TYPE.UINT64]
 	func set_clientTime(value : int) -> void:
 		__clientTime.value = value
+	
+	var __moveX: PBField
+	func has_moveX() -> bool:
+		if __moveX.value != null:
+			return true
+		return false
+	func get_moveX() -> int:
+		return __moveX.value
+	func clear_moveX() -> void:
+		data[3].state = PB_SERVICE_STATE.UNFILLED
+		__moveX.value = DEFAULT_VALUES_3[PB_DATA_TYPE.INT32]
+	func set_moveX(value : int) -> void:
+		__moveX.value = value
+	
+	var __moveZ: PBField
+	func has_moveZ() -> bool:
+		if __moveZ.value != null:
+			return true
+		return false
+	func get_moveZ() -> int:
+		return __moveZ.value
+	func clear_moveZ() -> void:
+		data[4].state = PB_SERVICE_STATE.UNFILLED
+		__moveZ.value = DEFAULT_VALUES_3[PB_DATA_TYPE.INT32]
+	func set_moveZ(value : int) -> void:
+		__moveZ.value = value
+	
+	var __jump: PBField
+	func has_jump() -> bool:
+		if __jump.value != null:
+			return true
+		return false
+	func get_jump() -> bool:
+		return __jump.value
+	func clear_jump() -> void:
+		data[5].state = PB_SERVICE_STATE.UNFILLED
+		__jump.value = DEFAULT_VALUES_3[PB_DATA_TYPE.BOOL]
+	func set_jump(value : bool) -> void:
+		__jump.value = value
 	
 	func _to_string() -> String:
 		return PBPacker.message_to_string(data)

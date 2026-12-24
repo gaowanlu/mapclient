@@ -21,6 +21,7 @@ var session := {
 	# 地图
 	"GROUND_Y": Config.GROUND_Y_DEFAULT,
 	"mapName": "",
+	"mapSize": Vector3.ZERO,
 	"entered_map": false,
 	# 床
 	"selfSleeping": false,
