@@ -522,6 +522,9 @@ func _on_message_state_data(_cmd: int, payload: PackedByteArray) -> void:
 		var vx := float(pd.get("vX", 0)) / scale
 		var vy := float(pd.get("vY", 0)) / scale
 		var vz := float(pd.get("vZ", 0)) / scale
+		# 角色朝向 (弧度): 输入/状态同步与服务器统一为 ×ANGLE_DATA_SCALE 量化
+		var yaw := float(pd.get("yaw", 0)) / float(Config.ANGLE_DATA_SCALE)
+		var pitch := float(pd.get("pitch", 0)) / float(Config.ANGLE_DATA_SCALE)
 		var hp := int(pd.get("hp", 200))
 		var max_hp := int(pd.get("maxHp", 200))
 
@@ -567,7 +570,7 @@ func _on_message_state_data(_cmd: int, payload: PackedByteArray) -> void:
 			var pm: Dictionary = players[pid]
 			pm["target_pos"] = local_pos
 			if _player_controller and _player_controller.has_method("push_remote_state"):
-				_player_controller.push_remote_state(pid, server_time, local_pos, Vector3(vx, vy, vz))
+				_player_controller.push_remote_state(pid, server_time, local_pos, Vector3(vx, vy, vz), yaw, pitch)
 
 			var old_hp := int(pm.get("hp", 0))
 			pm["hp"] = hp
@@ -601,7 +604,7 @@ func _player_payload_to_dict(p) -> Dictionary:
 	var result := {}
 	if p == null:
 		return result
-	for field in ["userId", "x", "y", "z", "vX", "vY", "vZ", "lastSeq", "lastClientTime", "hp", "maxHp"]:
+	for field in ["userId", "x", "y", "z", "vX", "vY", "vZ", "lastSeq", "lastClientTime", "hp", "maxHp", "yaw", "pitch"]:
 		var getter := "get_" + str(field)
 		if p.has_method(getter):
 			result[field] = p.call(getter)

@@ -146,6 +146,18 @@ func try_jump() -> void:
 		return
 	_jump_queued = true
 
+## 量化水平朝向角: 归一化到 [-π, π) 后 ×ANGLE_DATA_SCALE (与服务器 NormalizeYaw 一致)。
+func quantize_yaw(angle: float) -> int:
+	var a := fposmod(angle, TAU)
+	if a >= PI:
+		a -= TAU
+	return int(round(a * float(Config.ANGLE_DATA_SCALE)))
+
+## 量化俯仰角: 夹取到 [-π/2, π/2] 后 ×ANGLE_DATA_SCALE (与服务器 ClampPitch 一致)。
+func quantize_pitch(angle: float) -> int:
+	var a := clampf(angle, -PI / 2.0, PI / 2.0)
+	return int(round(a * float(Config.ANGLE_DATA_SCALE)))
+
 func nearest_free_bed() -> String:
 	var store = _state.store
 	var beds = store.get("beds", {})
@@ -249,6 +261,7 @@ func _run_prediction_tick() -> void:
 	if _state == null:
 		return
 	var yaw: float = _state.session.get("yaw", 0.0)
+	var pitch: float = _state.session.get("pitch", 0.0)
 	var _f = Vector3(sin(yaw), 0, cos(yaw))
 	var _r = Vector3(cos(yaw), 0, -sin(yaw))
 	var mv = compute_move(_f, _r)
@@ -287,12 +300,15 @@ func _run_prediction_tick() -> void:
 	# 水平速度 (服务器模型: 速度 = 输入向量 × maxSpeed, 无平滑)
 	_vel = Vector3(fx * Config.MOVE_SPEED, 0.0, fz * Config.MOVE_SPEED)
 
-	# 仅连接可用时发送 (与参考实现 readyState===OPEN 守卫一致, 避免未连接时刷告警)
+	# 仅连接可用时发送 (与参考实现 readyState===OPEN 守卫一致, 避免未连接时刷告警)。
+	# 即使没有移动输入也每 tick 发送, 以便静止时转向的 yaw/pitch 及时同步。
 	if _net and _net.is_socket_connected():
 		var msg := {
 			"moveX": ix,
 			"moveZ": iz,
 			"jump": jump,
+			"yaw": quantize_yaw(yaw),
+			"pitch": quantize_pitch(pitch),
 			"seq": seq,
 			"clientTime": Time.get_ticks_msec(),
 		}
@@ -557,13 +573,13 @@ func current_render_server_time() -> float:
 	_render_server_time_valid = true
 	return rt
 
-## 收到远端玩家状态同步: 推入服务器时间轴快照缓冲。
-func push_remote_state(pid: String, server_time_ms: int, local_pos: Vector3, vel: Vector3) -> void:
+## 收到远端玩家状态同步: 推入服务器时间轴快照缓冲 (含朝向 yaw/pitch, 弧度)。
+func push_remote_state(pid: String, server_time_ms: int, local_pos: Vector3, vel: Vector3, yaw: float = 0.0, pitch: float = 0.0) -> void:
 	var buf: Motion.SnapshotBuffer = _remote_buffers.get(pid)
 	if buf == null:
 		buf = Motion.SnapshotBuffer.new()
 		_remote_buffers[pid] = buf
-	buf.push_snapshot(server_time_ms, local_pos, vel)
+	buf.push_snapshot(server_time_ms, local_pos, vel, yaw, pitch)
 
 ## 远端玩家睡觉/传送等状态: 清空快照历史, 下一帧直接落位 (group 位置由调用方设置)。
 func snap_remote(pid: String, _local_pos: Vector3) -> void:
@@ -1061,19 +1077,15 @@ func _update_player_models_delta(delta: float) -> void:
 			group.position = interp_pos
 			buf.force_snap = false
 		else:
-			var prev_pos: Vector3 = group.position
 			# 与 HTML 版一致: 用服务器最新位置 y 作为 XZ 碰撞判定的脚底高度, 避免插值过程中高度过渡误判
 			var ref_y = null
 			var target_pos = pm.get("target_pos", null)
 			if typeof(target_pos) == TYPE_VECTOR3:
 				ref_y = (target_pos as Vector3).y
-			var next_pos: Vector3 = _collide(interp_pos, ref_y)
-			group.position = next_pos
-			var ddx: float = next_pos.x - prev_pos.x
-			var ddz: float = next_pos.z - prev_pos.z
-			if ddx * ddx + ddz * ddz > 1e-8:
-				var target_rot := atan2(ddx, ddz)
-				group.rotation.y = Motion.smooth_angle(group.rotation.y, target_rot, 12.0, delta)
+			group.position = _collide(interp_pos, ref_y)
+
+		# ---- 朝向: 直接使用服务器同步 yaw (按快照最短弧插值), 静止转向也能同步, 不依赖移动方向 ----
+		group.rotation.y = float(sampled.get("yaw", 0.0))
 
 		# ---- 动画驱动: 从插值位置差分推导移动状态, 驱动骨骼动画 ----
 		_update_remote_avatar_anim(uid, pm, group.position, now, delta)

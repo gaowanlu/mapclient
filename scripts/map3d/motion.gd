@@ -43,17 +43,17 @@ static func clamped_tangent(delta: float, vdt: float) -> float:
 ## (commercial snapshot interpolation) + 防过冲 Hermite + 有限速度外推。
 ## 与服务器 20Hz 状态快照对齐, 消除包到达抖动导致的远端玩家位置抖动。
 class SnapshotBuffer:
-	var _snaps: Array = []  # [{t: int(服务器ms), pos: Vector3, vel: Vector3}]
+	var _snaps: Array = []  # [{t: int(服务器ms), pos: Vector3, vel: Vector3, yaw: float, pitch: float}]
 	var _max_len: int = Config.INTERP_MAX_SNAPSHOTS
 	var force_snap: bool = true  ## 下一帧是否直接落到采样位置 (首次出现/传送/重生)
 
-	func push_snapshot(t: int, pos: Vector3, vel: Vector3) -> void:
+	func push_snapshot(t: int, pos: Vector3, vel: Vector3, yaw: float = 0.0, pitch: float = 0.0) -> void:
 		if not _snaps.is_empty():
 			var last: Dictionary = _snaps[_snaps.size() - 1]
 			if t < int(last["t"]):
 				return
 			if t == int(last["t"]):
-				_snaps[_snaps.size() - 1] = {"t": t, "pos": pos, "vel": vel}
+				_snaps[_snaps.size() - 1] = {"t": t, "pos": pos, "vel": vel, "yaw": yaw, "pitch": pitch}
 				return
 			var delta_pos: Vector3 = pos - (last["pos"] as Vector3)
 			if delta_pos.length_squared() > Config.REMOTE_SNAP_DIST_SQ:
@@ -62,7 +62,7 @@ class SnapshotBuffer:
 				force_snap = true
 		else:
 			force_snap = true
-		_snaps.append({"t": t, "pos": pos, "vel": vel})
+		_snaps.append({"t": t, "pos": pos, "vel": vel, "yaw": yaw, "pitch": pitch})
 		while _snaps.size() > _max_len:
 			_snaps.pop_front()
 
@@ -95,18 +95,25 @@ class SnapshotBuffer:
 			return 0.0
 		return sign_d * min(absf(vdt), absf(delta))
 
-	## 在服务器渲染时刻 render_t (ms) 取值, 返回 {pos, dir}。
-	## dir 为该时刻的水平移动方向 (单位向量); 静止时为零向量。
+	## 在服务器渲染时刻 render_t (ms) 取值, 返回 {pos, dir, yaw, pitch}。
+	## pos: 插值位置; dir 为该时刻的水平移动方向 (单位向量, 静止时为零向量);
+	## yaw/pitch: 角色朝向 (弧度, 与服务器同步值一致); yaw 按最短弧插值, 静止转向也能平滑过渡。
 	func sample(render_t: int, ground_y: float) -> Dictionary:
 		if _snaps.is_empty():
 			return {}
 		var first: Dictionary = _snaps[0]
 		if render_t <= int(first["t"]):
-			return {"pos": first["pos"], "dir": Vector3.ZERO}
+			return {
+				"pos": first["pos"],
+				"dir": Vector3.ZERO,
+				"yaw": float(first.get("yaw", 0.0)),
+				"pitch": float(first.get("pitch", 0.0)),
+			}
 
 		var last: Dictionary = _snaps[_snaps.size() - 1]
 		if render_t >= int(last["t"]):
-			# 快照不足时短时外推 (竖直方向含重力), 上限 INTERP_EXTRAP_MAX_MS
+			# 快照不足时短时外推 (竖直方向含重力), 上限 INTERP_EXTRAP_MAX_MS;
+			# 朝向无角速度可外推, 保持最近一次权威朝向。
 			var ext: float = minf(float(render_t - int(last["t"])), float(Config.INTERP_EXTRAP_MAX_MS)) / 1000.0
 			var last_pos: Vector3 = last["pos"]
 			var last_vel: Vector3 = last["vel"]
@@ -119,7 +126,12 @@ class SnapshotBuffer:
 			var ext_dir := Vector3.ZERO
 			if last_vel.x * last_vel.x + last_vel.z * last_vel.z > 0.000001:
 				ext_dir = Vector3(last_vel.x, 0, last_vel.z).normalized()
-			return {"pos": pos, "dir": ext_dir}
+			return {
+				"pos": pos,
+				"dir": ext_dir,
+				"yaw": float(last.get("yaw", 0.0)),
+				"pitch": float(last.get("pitch", 0.0)),
+			}
 
 		# 找 render_t 所在区间 [i, i+1]
 		var i: int = _snaps.size() - 2
@@ -129,7 +141,12 @@ class SnapshotBuffer:
 		var b: Dictionary = _snaps[i + 1]
 		var span: int = int(b["t"]) - int(a["t"])
 		if span <= 0:
-			return {"pos": b["pos"], "dir": Vector3.ZERO}
+			return {
+				"pos": b["pos"],
+				"dir": Vector3.ZERO,
+				"yaw": float(b.get("yaw", 0.0)),
+				"pitch": float(b.get("pitch", 0.0)),
+			}
 
 		var u: float = float(render_t - int(a["t"])) / float(span)
 		var dt: float = float(span) / 1000.0
@@ -162,4 +179,9 @@ class SnapshotBuffer:
 		var dir := Vector3.ZERO
 		if dx * dx + dz * dz > 0.000001:
 			dir = Vector3(dx, 0, dz).normalized()
-		return {"pos": out, "dir": dir}
+		return {
+			"pos": out,
+			"dir": dir,
+			"yaw": lerp_angle(float(a.get("yaw", 0.0)), float(b.get("yaw", 0.0)), u),
+			"pitch": lerpf(float(a.get("pitch", 0.0)), float(b.get("pitch", 0.0)), u),
+		}

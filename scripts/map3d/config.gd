@@ -18,6 +18,7 @@ const TICK_MS := 50                      ## 服务器固定步长 (ms)
 const TICK_DT := 0.05                    ## 固定步长 (秒)
 const MAX_PREDICTION_STEPS := 4          ## 单帧最多追帧预测步数 (同服务器 MAX_INPUT_CREDIT)
 const INPUT_MOVE_SCALE := 1000           ## 输入移动向量量化: 方向×1000 (模长≤1000)
+const ANGLE_DATA_SCALE := 1000           ## 朝向角量化: 弧度×1000 (输入与状态同步共用, 与服务器一致)
 const MAX_INPUT_HISTORY := 256           ## 未确认输入历史上限
 const RECONCILE_SMOOTH_RATE := 12.0      ## 回滚校正视觉偏移指数衰减速率 (1/秒)
 

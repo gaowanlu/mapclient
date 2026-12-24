@@ -2050,6 +2050,16 @@ class ProtoCSReqMap3DInput:
 		service.field = __jump
 		data[__jump.tag] = service
 		
+		__yaw = PBField.new("yaw", PB_DATA_TYPE.INT32, PB_RULE.OPTIONAL, 6, true, DEFAULT_VALUES_3[PB_DATA_TYPE.INT32])
+		service = PBServiceField.new()
+		service.field = __yaw
+		data[__yaw.tag] = service
+		
+		__pitch = PBField.new("pitch", PB_DATA_TYPE.INT32, PB_RULE.OPTIONAL, 7, true, DEFAULT_VALUES_3[PB_DATA_TYPE.INT32])
+		service = PBServiceField.new()
+		service.field = __pitch
+		data[__pitch.tag] = service
+		
 	var data = {}
 	
 	var __seq: PBField
@@ -2116,6 +2126,32 @@ class ProtoCSReqMap3DInput:
 		__jump.value = DEFAULT_VALUES_3[PB_DATA_TYPE.BOOL]
 	func set_jump(value : bool) -> void:
 		__jump.value = value
+	
+	var __yaw: PBField
+	func has_yaw() -> bool:
+		if __yaw.value != null:
+			return true
+		return false
+	func get_yaw() -> int:
+		return __yaw.value
+	func clear_yaw() -> void:
+		data[6].state = PB_SERVICE_STATE.UNFILLED
+		__yaw.value = DEFAULT_VALUES_3[PB_DATA_TYPE.INT32]
+	func set_yaw(value : int) -> void:
+		__yaw.value = value
+	
+	var __pitch: PBField
+	func has_pitch() -> bool:
+		if __pitch.value != null:
+			return true
+		return false
+	func get_pitch() -> int:
+		return __pitch.value
+	func clear_pitch() -> void:
+		data[7].state = PB_SERVICE_STATE.UNFILLED
+		__pitch.value = DEFAULT_VALUES_3[PB_DATA_TYPE.INT32]
+	func set_pitch(value : int) -> void:
+		__pitch.value = value
 	
 	func _to_string() -> String:
 		return PBPacker.message_to_string(data)
@@ -2196,6 +2232,16 @@ class ProtoMap3DPlayerPayload:
 		service = PBServiceField.new()
 		service.field = __maxHp
 		data[__maxHp.tag] = service
+		
+		__yaw = PBField.new("yaw", PB_DATA_TYPE.INT32, PB_RULE.OPTIONAL, 12, true, DEFAULT_VALUES_3[PB_DATA_TYPE.INT32])
+		service = PBServiceField.new()
+		service.field = __yaw
+		data[__yaw.tag] = service
+		
+		__pitch = PBField.new("pitch", PB_DATA_TYPE.INT32, PB_RULE.OPTIONAL, 13, true, DEFAULT_VALUES_3[PB_DATA_TYPE.INT32])
+		service = PBServiceField.new()
+		service.field = __pitch
+		data[__pitch.tag] = service
 		
 	var data = {}
 	
@@ -2341,6 +2387,32 @@ class ProtoMap3DPlayerPayload:
 		__maxHp.value = DEFAULT_VALUES_3[PB_DATA_TYPE.INT32]
 	func set_maxHp(value : int) -> void:
 		__maxHp.value = value
+	
+	var __yaw: PBField
+	func has_yaw() -> bool:
+		if __yaw.value != null:
+			return true
+		return false
+	func get_yaw() -> int:
+		return __yaw.value
+	func clear_yaw() -> void:
+		data[12].state = PB_SERVICE_STATE.UNFILLED
+		__yaw.value = DEFAULT_VALUES_3[PB_DATA_TYPE.INT32]
+	func set_yaw(value : int) -> void:
+		__yaw.value = value
+	
+	var __pitch: PBField
+	func has_pitch() -> bool:
+		if __pitch.value != null:
+			return true
+		return false
+	func get_pitch() -> int:
+		return __pitch.value
+	func clear_pitch() -> void:
+		data[13].state = PB_SERVICE_STATE.UNFILLED
+		__pitch.value = DEFAULT_VALUES_3[PB_DATA_TYPE.INT32]
+	func set_pitch(value : int) -> void:
+		__pitch.value = value
 	
 	func _to_string() -> String:
 		return PBPacker.message_to_string(data)
