@@ -4,7 +4,8 @@ extends Node
 # 移动管线 (与服务器 Map3DPhysicsLogic 固定步确定性对齐):
 #   1. 本地预测: 固定 20Hz tick 累积 (TICK_DT=0.05), 每 tick 生成一条输入命令 (seq 递增)
 #      并发送服务器, 本地用与服务器完全一致的积分顺序模拟单步:
-#      跳跃判定 -> X/Z 位移 -> 重力/Y 位移 -> 落地夹取 -> 世界边界夹取 -> 墙体碰撞(XZ)。
+#      跳跃判定 -> X/Z 位移 -> 立体水平碰撞(可自动上台阶) -> 重力/Y 位移
+#      (上升撞盒底 / 落地盒顶或地面 / 下台阶吸附) -> 世界边界夹取 -> 收尾水平碰撞。
 #   2. 服务器确认/回滚重放: 状态同步带 lastSeq 确认号; 收到后丢弃已确认输入,
 #      从服务器权威状态重放未确认输入, 预测误差吸收到视觉平滑偏移 (指数衰减),
 #      误差过大 (重生/传送) 直接瞬移。
@@ -26,6 +27,7 @@ var _world_builder: Node
 var _pred_pos := Vector3.ZERO        ## 预测位置 (当前 tick 结束时刻)
 var _pred_prev_pos := Vector3.ZERO   ## 预测位置 (上一 tick 结束时刻, 用于渲染插值)
 var _pred_vy := 0.0                  ## 预测垂直速度 (服务器 v.y)
+var _pred_on_ground := true          ## 是否站在地面/盒顶上 (允许起跳/自动上台阶, 腾空为 false)
 var _pred_ready := false             ## 是否已收到 INIT_DATA 建立预测基线
 var _pred_last_acked_seq := 0        ## 服务器已确认的最后输入 seq
 var _tick_accum := 0.0               ## 固定步时间累积
@@ -270,16 +272,16 @@ func _run_prediction_tick() -> void:
 	if _input_history.size() > Config.MAX_INPUT_HISTORY:
 		_input_history = _input_history.slice(_input_history.size() - Config.MAX_INPUT_HISTORY)
 
-	# 记录落地冲击 (视觉)
-	var ground_y := _ground_y()
-	var was_air := _pred_pos.y > ground_y + 0.0001
+	# 记录落地冲击 (视觉): 腾空 -> 落地 (地面或盒顶) 且下落速度足够大
+	var was_air := not _pred_on_ground
 	var fall_vy := _pred_vy
 	_pred_prev_pos = _pred_pos
-	var sim := {"pos": _pred_pos, "vy": _pred_vy}
+	var sim := {"pos": _pred_pos, "vy": _pred_vy, "onGround": _pred_on_ground}
 	_simulate_step(sim, fx, fz, jump)
 	_pred_pos = sim["pos"]
 	_pred_vy = float(sim["vy"])
-	if was_air and _pred_pos.y <= ground_y + 0.0001 and fall_vy < -2.0:
+	_pred_on_ground = bool(sim["onGround"])
+	if was_air and _pred_on_ground and fall_vy < -2.0:
 		_land_impact = min(1.0, -fall_vy / Config.JUMP_SPEED) * Config.LAND_IMPACT
 
 	# 水平速度 (服务器模型: 速度 = 输入向量 × maxSpeed, 无平滑)
@@ -296,35 +298,74 @@ func _run_prediction_tick() -> void:
 		}
 		_net.send("ProtoCSReqMap3DInput", msg, ProtoCmdScript.ProtoCmd.CS_REQ_MAP3D_INPUT)
 
-## 确定性物理单步 (与服务器 Map3DPhysics.PlayerPhysicsMove 完全一致):
+## 确定性物理单步 (与服务器 Map3DPhysicsLogic.PlayerPhysicsMove 完全一致):
 ##   1. 速度直接取输入向量×maxSpeed (无平滑)
-##   2. 跳跃判定 (在地面且未上升时由本 tick 输入命令触发)
-##   3. X/Z 位移
-##   4. 重力与 Y 位移, 落地夹取
+##   2. 跳跃判定 (在支撑面上且未上升时由本 tick 输入命令触发)
+##   3. X/Z 位移 + 立体水平碰撞 (低矮台阶自动上台)
+##   4. 重力与 Y 位移: 上升撞盒底 / 下落落到盒顶或地面 / 下台阶吸附
 ##   5. 世界边界夹取
-##   6. 墙体碰撞解析 (XZ 最小穿透轴)
+##   6. 墙体碰撞收尾 (处理世界边界夹取后的残余重叠)
 func _simulate_step(st: Dictionary, mx: float, mz: float, jump: bool) -> void:
 	var dt: float = Config.TICK_DT
-	var ground_y := _ground_y()
+	var r: float = Config.PLAYER_RADIUS
+	var body_height: float = Config.BODY_HEIGHT
 	var pos: Vector3 = st["pos"]
 	var vy: float = float(st["vy"])
+	var was_on_ground: bool = bool(st.get("onGround", false))
+	var jumped := false
 
-	if jump and pos.y <= ground_y + 0.0001 and vy <= 0.0:
+	if jump and was_on_ground and vy <= 0.0:
 		vy = Config.JUMP_SPEED
+		st["onGround"] = false
+		jumped = true
 
 	pos.x += mx * Config.MOVE_SPEED * dt
 	pos.z += mz * Config.MOVE_SPEED * dt
-
-	vy -= Config.GRAVITY * dt
-	pos.y += vy * dt
-	if pos.y <= ground_y:
-		pos.y = ground_y
-		vy = 0.0
-
-	pos = _clamp_to_world(pos)
-	pos = _collide(pos)
-	st["pos"] = pos
 	st["vy"] = vy
+
+	# 立体水平碰撞 (含自动上台阶: 需在地面且未起跳)
+	pos = _resolve_horizontal(pos, r, true, st)
+
+	# Y 轴重力积分 + 上下表面碰撞
+	var prev_y := pos.y
+	vy = float(st["vy"])
+	vy -= Config.GRAVITY * dt
+	var new_y := prev_y + vy * dt
+	var final_y := new_y
+	var grounded := false
+
+	if vy > 0.0:
+		# 上升: 检测头顶盒底
+		var ceiling = _find_ceiling_bottom(pos.x, pos.z, r, prev_y + body_height, new_y + body_height)
+		if ceiling != null:
+			final_y = float(ceiling) - body_height
+			vy = 0.0
+	else:
+		# 下落/静止: 检测落地支撑面 (地面或盒顶)
+		var support = _find_landing_support(pos.x, pos.z, r, prev_y, new_y)
+		if support != null:
+			final_y = float(support)
+			vy = 0.0
+			grounded = true
+		elif was_on_ground and not jumped:
+			# 下台阶: 落差不超过 MAX_STEP_HEIGHT 时吸附到下一级表面
+			var step_top = _find_step_down_top(pos.x, pos.z, r, prev_y, Config.MAX_STEP_HEIGHT)
+			if step_top != null:
+				final_y = float(step_top)
+				vy = 0.0
+				grounded = true
+
+	pos.y = final_y
+	st["vy"] = vy
+	st["onGround"] = grounded
+
+	# 地图边界控制
+	pos = _clamp_to_world(pos)
+
+	# 墙体/建筑碰撞收尾 (防止世界边界夹取后重叠)
+	pos = _resolve_horizontal(pos, r, false, null)
+
+	st["pos"] = pos
 
 ## 世界边界夹取: X/Z 夹回地图边界内 (留身体半径余量), 与服务器 ClampPlayerToWorld 一致。
 ## 地图尺寸为绝对尺寸, 本地坐标以地图中心为原点, 故半宽即本地边界。
@@ -375,11 +416,10 @@ func _update_rendered_local_pos() -> void:
 		return
 	var alpha: float = clampf(_tick_accum / Config.TICK_DT, 0.0, 1.0)
 	var local_pos: Vector3 = _pred_prev_pos.lerp(_pred_pos, alpha) + _reconcile_offset
-	local_pos = _collide(local_pos)
+	local_pos = _collide(local_pos, _pred_pos.y)
 	_state.store["localPos"] = local_pos
 	_state.store["velY"] = {"v": _pred_vy}
-	var ground_y := _ground_y()
-	_on_ground = _pred_pos.y <= ground_y + 0.0001
+	_on_ground = _pred_on_ground
 	_state.session["onGround"] = _on_ground
 
 ## ---- 服务器同步/预测回滚 API (由 game_main 消息处理调用) ----
@@ -408,6 +448,7 @@ func reset_prediction(pos: Vector3) -> void:
 	_pred_pos = pos
 	_pred_prev_pos = pos
 	_pred_vy = 0.0
+	_pred_on_ground = true
 	_pred_ready = true
 	_pred_last_acked_seq = 0
 	_reconcile_offset = Vector3.ZERO
@@ -426,10 +467,13 @@ func reset_prediction(pos: Vector3) -> void:
 func reconcile_self(server_pos: Vector3, server_vy: float, ack_seq: int) -> void:
 	if _state == null:
 		return
+	# 由服务器位置/速度反推是否站在支撑面上 (地面或盒顶), 用于回滚重放时恢复 onGround
+	var server_on_ground: bool = absf(server_vy) <= 0.0005 and _is_supported_at(server_pos.x, server_pos.y, server_pos.z)
 	if not _pred_ready:
 		_pred_pos = server_pos
 		_pred_prev_pos = server_pos
 		_pred_vy = server_vy
+		_pred_on_ground = server_on_ground
 		_pred_ready = true
 		_pred_last_acked_seq = ack_seq
 		return
@@ -446,10 +490,11 @@ func reconcile_self(server_pos: Vector3, server_vy: float, ack_seq: int) -> void
 	var old_prev: Vector3 = _pred_prev_pos
 	var old_curr: Vector3 = _pred_pos
 
-	var replay := {"pos": server_pos, "vy": server_vy}
+	var replay := {"pos": server_pos, "vy": server_vy, "onGround": server_on_ground}
 	var new_prev: Vector3 = server_pos
 	var new_curr: Vector3 = server_pos
 	var new_vy: float = server_vy
+	var new_on_ground: bool = server_on_ground
 	if _input_history.is_empty():
 		new_curr = server_pos
 		new_prev = new_curr + old_prev - old_curr
@@ -462,6 +507,7 @@ func reconcile_self(server_pos: Vector3, server_vy: float, ack_seq: int) -> void
 			_simulate_step(replay, float(cmd["x"]), float(cmd["z"]), bool(cmd["jump"]))
 		new_curr = replay["pos"]
 		new_vy = float(replay["vy"])
+		new_on_ground = bool(replay["onGround"])
 	_pred_last_acked_seq = ack_seq
 
 	var err: Vector3 = new_curr - old_curr
@@ -474,6 +520,7 @@ func reconcile_self(server_pos: Vector3, server_vy: float, ack_seq: int) -> void
 		_pred_pos = new_curr
 		_pred_prev_pos = new_curr
 		_pred_vy = new_vy
+		_pred_on_ground = new_on_ground
 		_reconcile_offset = Vector3.ZERO
 		_cam_pos_set = false
 		return
@@ -487,6 +534,7 @@ func reconcile_self(server_pos: Vector3, server_vy: float, ack_seq: int) -> void
 	_pred_pos = new_curr
 	_pred_prev_pos = new_prev
 	_pred_vy = new_vy
+	_pred_on_ground = new_on_ground
 
 ## 收到状态同步的 serverTime 样本: 平滑估计服务器时钟偏移 (供远端快照插值)。
 func update_server_clock(server_time_ms: int) -> void:
@@ -540,20 +588,22 @@ func on_self_sleep(sleeping: bool, local_pos: Vector3) -> void:
 		_pred_pos = local_pos
 		_pred_prev_pos = local_pos
 		_pred_vy = 0.0
+		_pred_on_ground = false
 		_pred_ready = true
 		_state.store["localPos"] = local_pos
 		_state.store["serverPos"] = local_pos
 		_state.store["velY"] = {"v": 0.0}
-		_on_ground = true
-		_state.session["onGround"] = true
+		_on_ground = false
+		_state.session["onGround"] = false
 	else:
-		# 醒来: 以当前位置为基线继续预测
+		# 醒来: 以当前位置为基线继续预测 (服务器 WakePlayer 同样重置 onGround=false)
 		_pred_prev_pos = _pred_pos
 		_pred_vy = 0.0
+		_pred_on_ground = false
 		_pred_ready = true
 		_state.store["velY"] = {"v": 0.0}
-		_on_ground = _pred_pos.y <= _ground_y() + 0.0001
-		_state.session["onGround"] = _on_ground
+		_on_ground = false
+		_state.session["onGround"] = false
 
 ## 地图中心重新校准: 本地坐标整体平移 (-dx, -dz)。
 func shift_world(dx: float, dz: float) -> void:
@@ -574,38 +624,157 @@ func shift_world(dx: float, dz: float) -> void:
 			var pv: Vector3 = p
 			anim["prev_pos"] = Vector3(pv.x - dx, pv.y, pv.z - dz)
 
-## AABB 碰撞解析 (XZ 平面最小穿透轴): 每次把重叠按 X/Z 中穿透较浅的一轴完全移出。
-## 与服务器 Map3DPhysics.PlayerCollide 完全一致 (仅 X/Z, 不含 Y 判定, 半径一致),
-## 保证本地预测与服务器逐 tick 一致; 贴墙时可平滑滑动, 不可穿墙。
-func _collide(pos: Vector3) -> Vector3:
-	var obstacles = _state.store.get("obstacles", [])
-	var r: float = Config.PLAYER_RADIUS
+## ---- 立体 AABB 碰撞辅助 (与服务器 Map3DPhysicsLogic 完全一致) ----
+## 玩家碰撞体: XZ 平面为半边长 PLAYER_RADIUS 的方柱, Y 方向 [脚底, 脚底+BODY_HEIGHT];
+## 碰撞盒为完整 AABB (含 Y 上下表面): 支持站上盒顶/楼顶、自动上下台阶(楼梯)、头顶碰撞。
 
-	for o in obstacles:
+func _obstacles() -> Array:
+	if _state == null:
+		return []
+	return _state.store.get("obstacles", [])
+
+## 玩家 XZ 方柱与盒体 XZ 投影是否重叠 (盒体按身体半径向外扩展)
+func _overlaps_xz(x: float, z: float, r: float, box_pos: Vector3, box_half: Vector3) -> bool:
+	var dx := x - box_pos.x
+	var dz := z - box_pos.z
+	return dx > -(box_half.x + r) and dx < (box_half.x + r) and dz > -(box_half.z + r) and dz < (box_half.z + r)
+
+## 玩家身体 [feet_y, feet_y + body_height] 与盒体 Y 范围是否相交
+func _overlaps_body_vertical(feet_y: float, body_height: float, box_pos: Vector3, box_half: Vector3) -> bool:
+	var top := box_pos.y + box_half.y
+	var bottom := box_pos.y - box_half.y
+	return feet_y < top - Config.COLLIDE_EPS and feet_y + body_height > bottom + Config.COLLIDE_EPS
+
+## 在 (x,z,feet_y) 处玩家身体是否不与任何碰撞盒相交 (用于台阶上方的净空检查)
+func _can_stand_at(x: float, z: float, feet_y: float, r: float, body_height: float) -> bool:
+	for o in _obstacles():
 		var mesh: MeshInstance3D = o.get("mesh")
 		if mesh == null:
 			continue
 		var box_pos: Vector3 = mesh.position
 		var box_half: Vector3 = o.get("half", Vector3.ZERO)
-		var dx = pos.x - box_pos.x
-		var dz = pos.z - box_pos.z
-		var hx = box_half.x + r
-		var hz = box_half.z + r
-		if absf(dx) < hx and absf(dz) < hz:
-			var px = hx - absf(dx)
-			var pz = hz - absf(dz)
+		if _overlaps_xz(x, z, r, box_pos, box_half) and _overlaps_body_vertical(feet_y, body_height, box_pos, box_half):
+			return false
+	return true
+
+## 水平碰撞解析 (含可选自动上台阶): 每次把重叠按 X/Z 中穿透较浅的一轴完全移出;
+## 若满足上台阶条件则抬升脚底到盒顶, 避免被低矮台阶/楼梯挡住。
+## st 为预测状态 ({vy, onGround}, 自动上台阶时清 vy); feet_y_override 可指定判定用脚底高度。
+## 与服务器 Map3DPhysicsLogic.ResolveHorizontal 使用同一套顺序与判定。
+func _resolve_horizontal(pos: Vector3, r: float, allow_step_up: bool, st = null, feet_y_override = null) -> Vector3:
+	var can_step_up: bool = allow_step_up and st != null and bool(st.get("onGround", false)) and float(st.get("vy", 0.0)) <= 0.0
+	var body_height: float = Config.BODY_HEIGHT
+
+	for o in _obstacles():
+		var mesh: MeshInstance3D = o.get("mesh")
+		if mesh == null:
+			continue
+		var box_pos: Vector3 = mesh.position
+		var box_half: Vector3 = o.get("half", Vector3.ZERO)
+		var feet_y: float = pos.y if feet_y_override == null else float(feet_y_override)
+		if not _overlaps_xz(pos.x, pos.z, r, box_pos, box_half) or not _overlaps_body_vertical(feet_y, body_height, box_pos, box_half):
+			continue
+		var top := box_pos.y + box_half.y
+		var step_delta := top - feet_y
+		if can_step_up and step_delta > Config.COLLIDE_EPS and step_delta <= Config.MAX_STEP_HEIGHT + Config.COLLIDE_EPS and _can_stand_at(pos.x, pos.z, top, r, body_height):
+			# 自动上台阶: 抬到盒顶并清除竖直速度
+			pos.y = top
+			st["vy"] = 0.0
+		else:
+			var dx := pos.x - box_pos.x
+			var dz := pos.z - box_pos.z
+			var hx := box_half.x + r
+			var hz := box_half.z + r
+			var px := hx - absf(dx)
+			var pz := hz - absf(dz)
 			if px < pz:
-				if dx > 0.0:
-					pos.x += px
-				else:
-					pos.x -= px
+				pos.x += px if dx > 0.0 else -px
 			else:
-				if dz > 0.0:
-					pos.z += pz
-				else:
-					pos.z -= pz
+				pos.z += pz if dz > 0.0 else -pz
 
 	return pos
+
+## 下落落地检测: 在 [new_y, prev_y] 之间寻找玩家 XZ 范围内的最高支撑面 (盒顶或地面);
+## 只承受"上一帧脚底不低于该表面"的顶面, 防止从平台下方/侧面被吸附上去。
+## 返回支撑面 Y; nil 表示本帧未落地。
+func _find_landing_support(x: float, z: float, r: float, prev_y: float, new_y: float):
+	var best = null
+	var ground_y := _ground_y()
+	if ground_y <= prev_y + Config.COLLIDE_EPS and ground_y >= new_y - Config.COLLIDE_EPS:
+		best = ground_y
+	for o in _obstacles():
+		var mesh: MeshInstance3D = o.get("mesh")
+		if mesh == null:
+			continue
+		var box_pos: Vector3 = mesh.position
+		var box_half: Vector3 = o.get("half", Vector3.ZERO)
+		if not _overlaps_xz(x, z, r, box_pos, box_half):
+			continue
+		var top := box_pos.y + box_half.y
+		if top <= prev_y + Config.COLLIDE_EPS and top >= new_y - Config.COLLIDE_EPS:
+			if best == null or top > float(best):
+				best = top
+	return best
+
+## 上升头顶碰撞检测: 在 [prev_head_y, new_head_y] 之间寻找最低的盒底; nil 表示未撞头。
+func _find_ceiling_bottom(x: float, z: float, r: float, prev_head_y: float, new_head_y: float):
+	var best = null
+	for o in _obstacles():
+		var mesh: MeshInstance3D = o.get("mesh")
+		if mesh == null:
+			continue
+		var box_pos: Vector3 = mesh.position
+		var box_half: Vector3 = o.get("half", Vector3.ZERO)
+		if not _overlaps_xz(x, z, r, box_pos, box_half):
+			continue
+		var bottom := box_pos.y - box_half.y
+		if bottom >= prev_head_y - Config.COLLIDE_EPS and bottom <= new_head_y + Config.COLLIDE_EPS:
+			if best == null or bottom < float(best):
+				best = bottom
+	return best
+
+## 下台阶吸附检测: 在脚底下方 max_drop 范围内寻找最高支撑面;
+## 仅当上一帧在地面且本帧未跳跃时使用, 走出高台(落差 > max_drop)不会触发, 正常受重力下落。
+func _find_step_down_top(x: float, z: float, r: float, prev_y: float, max_drop: float):
+	var best = null
+	var ground_y := _ground_y()
+	if ground_y <= prev_y + Config.COLLIDE_EPS and prev_y - ground_y <= max_drop + Config.COLLIDE_EPS:
+		best = ground_y
+	for o in _obstacles():
+		var mesh: MeshInstance3D = o.get("mesh")
+		if mesh == null:
+			continue
+		var box_pos: Vector3 = mesh.position
+		var box_half: Vector3 = o.get("half", Vector3.ZERO)
+		if not _overlaps_xz(x, z, r, box_pos, box_half):
+			continue
+		var top := box_pos.y + box_half.y
+		if top <= prev_y + Config.COLLIDE_EPS and prev_y - top <= max_drop + Config.COLLIDE_EPS:
+			if best == null or top > float(best):
+				best = top
+	return best
+
+## 由位置反推是否站在支撑面上 (地面或盒顶), 用于回滚重放时恢复 onGround。
+## 与服务器/HTML 客户端 isSupportedAt 一致: 默认容差 0.002。
+func _is_supported_at(x: float, y: float, z: float, eps: float = 0.002) -> bool:
+	if absf(y - _ground_y()) <= eps:
+		return true
+	var r: float = Config.PLAYER_RADIUS
+	for o in _obstacles():
+		var mesh: MeshInstance3D = o.get("mesh")
+		if mesh == null:
+			continue
+		var box_pos: Vector3 = mesh.position
+		var box_half: Vector3 = o.get("half", Vector3.ZERO)
+		if _overlaps_xz(x, z, r, box_pos, box_half) and absf(y - (box_pos.y + box_half.y)) <= eps:
+			return true
+	return false
+
+## 纯位置碰撞解析 (渲染校正/远端玩家用, 不自动上台阶; ref_y 可指定判定用脚底高度)。
+## 与服务器 Map3DPhysics.PlayerCollide 一致: XZ 与 Y 同时判定, 身体与盒体相交时按 X/Z
+## 中穿透较浅的一轴完全移出; 站在盒顶/从上方越过盒体时不会阻挡。
+func _collide(pos: Vector3, ref_y = null) -> Vector3:
+	return _resolve_horizontal(pos, Config.PLAYER_RADIUS, false, null, ref_y)
 
 ## 相机: 位置经指数平滑跟随玩家 (吸收碰撞/校正的微小抖动), 首帧直接落位避免飞入;
 ## yaw/pitch 直接跟随鼠标 (1:1, 保证瞄准精准), 仅 strafe 倾斜 (roll) 做平滑。
@@ -893,7 +1062,12 @@ func _update_player_models_delta(delta: float) -> void:
 			buf.force_snap = false
 		else:
 			var prev_pos: Vector3 = group.position
-			var next_pos: Vector3 = _collide(interp_pos)
+			# 与 HTML 版一致: 用服务器最新位置 y 作为 XZ 碰撞判定的脚底高度, 避免插值过程中高度过渡误判
+			var ref_y = null
+			var target_pos = pm.get("target_pos", null)
+			if typeof(target_pos) == TYPE_VECTOR3:
+				ref_y = (target_pos as Vector3).y
+			var next_pos: Vector3 = _collide(interp_pos, ref_y)
 			group.position = next_pos
 			var ddx: float = next_pos.x - prev_pos.x
 			var ddz: float = next_pos.z - prev_pos.z
@@ -916,7 +1090,8 @@ func _update_player_models_delta(delta: float) -> void:
 				group.visible = not wall_hits
 
 ## 远端玩家动画: 从插值位置差分直接推导速度/着地状态, 驱动程序化骨骼动画。
-## 速度归一化到 MOVE_SPEED (0=静止, 1=满速); 着地判定基于 y 相对地面阈值。
+## 速度归一化到 MOVE_SPEED (0=静止, 1=满速); 着地判定基于当前位置下方是否有支撑面
+## (地面或盒顶/楼顶, 容差 0.15), 站在建筑屋顶上时同样保持着地动画。
 func _update_remote_avatar_anim(uid: String, pm: Dictionary, interp_pos: Vector3, now: float, delta: float) -> void:
 	var anim: Dictionary = _remote_anim.get(uid, {})
 	if anim.is_empty():
@@ -939,7 +1114,7 @@ func _update_remote_avatar_anim(uid: String, pm: Dictionary, interp_pos: Vector3
 	anim["prev_pos"] = interp_pos
 	anim["prev_time"] = now
 
-	var on_ground: bool = interp_pos.y <= _ground_y() + 0.15
+	var on_ground: bool = _is_supported_at(interp_pos.x, interp_pos.y, interp_pos.z, 0.15)
 	var rig: Dictionary = pm.get("rig", {})
 	if rig.is_empty():
 		return

@@ -733,7 +733,7 @@ func _on_message_sleep(_cmd: int, payload: PackedByteArray) -> void:
 			var vel_y = _state.store.get("velY", {"v": 0.0})
 			vel_y.v = 0.0
 			_state.store["velY"] = vel_y
-			_state.session["onGround"] = true
+			_state.session["onGround"] = false
 			if _scene_builder:
 				var view_model = _scene_builder.get_view_model()
 				if view_model:
