@@ -43,7 +43,7 @@ offset_right = 26.0
 offset_bottom = 26.0
 grow_horizontal = 2
 grow_vertical = 2
-color = Color(0.776, 0.839, 0.941, 0.8)
+color = Color(0.75, 0.74, 0.71, 0.8)
 
 [node name="LookArea" type="Control" parent="." unique_id=1562659837]
 layout_mode = 1

@@ -17,7 +17,7 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-color = Color(0.0352941, 0.054902, 0.101961, 1)
+color = Color(0.07, 0.07, 0.075, 1)
 
 [node name="Scroll" type="ScrollContainer" parent="." unique_id=992667990]
 layout_mode = 1
@@ -43,7 +43,7 @@ theme_override_constants/separation = 10
 
 [node name="Title" type="Label" parent="Scroll/VBox/Header" unique_id=1605771581]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.435294, 0.913725, 0.690196, 1)
+theme_override_colors/font_color = Color(0.91, 0.902, 0.874, 1)
 theme_override_font_sizes/font_size = 14
 text = "控制台"
 
@@ -53,9 +53,9 @@ size_flags_horizontal = 3
 
 [node name="BtnBack" type="Button" parent="Scroll/VBox/Header" unique_id=1021189422]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.560784, 0.65098, 0.784314, 1)
+theme_override_colors/font_color = Color(0.604, 0.604, 0.58, 1)
 theme_override_font_sizes/font_size = 11
-text = "‹ 返回游戏"
+text = "返回游戏"
 
 [node name="HSep" type="HSeparator" parent="Scroll/VBox" unique_id=208077596]
 layout_mode = 2
@@ -66,7 +66,7 @@ theme_override_constants/separation = 5
 
 [node name="FlblUrl" type="Label" parent="Scroll/VBox/FieldUrl" unique_id=469125224]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.560784, 0.65098, 0.784314, 1)
+theme_override_colors/font_color = Color(0.604, 0.604, 0.58, 1)
 theme_override_font_sizes/font_size = 9
 text = "WebSocket 地址"
 
@@ -87,7 +87,7 @@ theme_override_constants/separation = 5
 
 [node name="FlblUserId" type="Label" parent="Scroll/VBox/FieldRow/FieldUserId" unique_id=57849620]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.560784, 0.65098, 0.784314, 1)
+theme_override_colors/font_color = Color(0.604, 0.604, 0.58, 1)
 theme_override_font_sizes/font_size = 9
 text = "userId"
 
@@ -103,7 +103,7 @@ theme_override_constants/separation = 5
 
 [node name="FlblPassword" type="Label" parent="Scroll/VBox/FieldRow/FieldPassword" unique_id=1449303750]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.560784, 0.65098, 0.784314, 1)
+theme_override_colors/font_color = Color(0.604, 0.604, 0.58, 1)
 theme_override_font_sizes/font_size = 9
 text = "password"
 
@@ -119,14 +119,14 @@ theme_override_constants/separation = 5
 
 [node name="FlblVersion" type="Label" parent="Scroll/VBox/FieldVersion" unique_id=763139448]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.560784, 0.65098, 0.784314, 1)
+theme_override_colors/font_color = Color(0.604, 0.604, 0.58, 1)
 theme_override_font_sizes/font_size = 9
 text = "客户端版本"
 
 [node name="VersionValue" type="Label" parent="Scroll/VBox/FieldVersion" unique_id=1158611322]
 custom_minimum_size = Vector2(0, 33)
 layout_mode = 2
-theme_override_colors/font_color = Color(0.560784, 0.65098, 0.784314, 1)
+theme_override_colors/font_color = Color(0.604, 0.604, 0.58, 1)
 theme_override_font_sizes/font_size = 13
 text = "1.0.0"
 vertical_alignment = 1
@@ -137,7 +137,7 @@ theme_override_constants/separation = 5
 
 [node name="FlblMapId" type="Label" parent="Scroll/VBox/FieldMapId" unique_id=51863346]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.560784, 0.65098, 0.784314, 1)
+theme_override_colors/font_color = Color(0.604, 0.604, 0.58, 1)
 theme_override_font_sizes/font_size = 9
 text = "地图 ID"
 

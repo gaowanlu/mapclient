@@ -17,7 +17,9 @@ func _ready() -> void:
 
 func render(hp: int, max_hp: int, kills: int, deaths: int, online: int) -> void:
 	if _hp_fill and _hp_fill.get_parent():
-		_hp_fill.size.x = _hp_fill.get_parent().size.x * clampf(float(hp) / float(maxi(1, max_hp)), 0.0, 1.0)
+		var ratio := clampf(float(hp) / float(maxi(1, max_hp)), 0.0, 1.0)
+		_hp_fill.size.x = _hp_fill.get_parent().size.x * ratio
+		_hp_fill.color = HudTheme.BAD if ratio < 0.3 else (HudTheme.WARN if ratio < 0.6 else HudTheme.GOOD)
 	if _hp_text:
 		_hp_text.text = "HP %d / %d" % [hp, max_hp]
 	if _stat_kills:

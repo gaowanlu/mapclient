@@ -22,7 +22,7 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-color = Color(0.027451, 0.039216, 0.070588, 0.66)
+color = Color(0.06, 0.06, 0.065, 0.66)
 
 [node name="Label" type="Label" parent="." unique_id=1197769441]
 layout_mode = 1
@@ -31,7 +31,7 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-theme_override_colors/font_color = Color(0.560784, 0.65098, 0.784314, 1)
+theme_override_colors/font_color = Color(0.604, 0.604, 0.58, 1)
 theme_override_font_sizes/font_size = 11
 text = "WASD 移动 · 空格 跳跃 · 鼠标 瞄准 · 点击 射击 · T 聊天 · E 上床/起床 · ESC 解锁"
 horizontal_alignment = 1

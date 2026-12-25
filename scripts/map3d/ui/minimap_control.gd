@@ -11,11 +11,11 @@ const CANVAS_SIZE := 160
 const CANVAS_HALF := CANVAS_SIZE / 2.0
 const MM_SCALE := CANVAS_HALF / Config.MAP_EXTENT
 
-const C_WALL := Color(0.471, 0.588, 0.745, 0.6)
-const C_SELF := Color(0.435, 0.914, 0.690)
-const C_OTHER := Color(0.239, 0.608, 1.0)
-const C_BOUNDARY := Color(0.435, 0.914, 0.690, 0.4)
-const C_BG := Color(0.027, 0.039, 0.071, 0.55)
+const C_WALL := Color(0.6, 0.6, 0.58, 0.55)
+const C_SELF := Color(0.91, 0.902, 0.874)
+const C_OTHER := Color(0.65, 0.68, 0.72)
+const C_BOUNDARY := Color(0.55, 0.55, 0.52, 0.5)
+const C_BG := Color(0.06, 0.06, 0.065, 0.6)
 
 ## 由 HudRoot 注入 ViewModel。
 func init(view_model: HudViewModel) -> void:

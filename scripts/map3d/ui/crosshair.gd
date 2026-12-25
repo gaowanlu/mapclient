@@ -8,10 +8,9 @@ const SIZE := 20
 ## 每像素子采样数 (4 → 16 采样/像素), 用于手工抗锯齿
 const SS := 4
 
-## 线色 (alpha .9)
-const C_LINE := Color(1.0, 0.365, 0.365, 0.9)
-## 圆点色 (实心不透明)
-const C_DOT := Color(1.0, 0.365, 0.365, 1.0)
+## 骨白细线, 中心留缺口 + 小圆点 (不用通贯红十字)。
+const C_LINE := Color(0.91, 0.902, 0.874, 0.85)
+const C_DOT := Color(0.91, 0.902, 0.874, 1.0)
 
 var _tex: ImageTexture
 var _kick_tween: Tween
@@ -38,7 +37,7 @@ func _draw() -> void:
 	if _tex:
 		draw_texture(_tex, Vector2.ZERO)
 
-## 生成带抗锯齿的准星纹理 (4×4 子采样覆盖率): 先画 1.5px 十字线, 再叠加圆点。
+## 生成带抗锯齿的准星纹理 (4×4 子采样覆盖率): 1px 缺口十字线 + 圆点。
 func _build_texture() -> ImageTexture:
 	var img := Image.create(SIZE, SIZE, false, Image.FORMAT_RGBA8)
 	var inv_n_sq := 1.0 / float(SS * SS)
@@ -50,9 +49,10 @@ func _build_texture() -> ImageTexture:
 				var fy := float(py) + (float(sy) + 0.5) / float(SS)
 				for sx in SS:
 					var fx := float(px) + (float(sx) + 0.5) / float(SS)
-					# 贯穿整个容器的 1.5px 线
-					var on_v := absf(fx - 10.0) <= 0.75
-					var on_h := absf(fy - 10.0) <= 0.75
+					# 1px 线, 距中心 3.5..7.5 的环带 (中心缺口)
+					var dist_c := Vector2(fx - 10.0, fy - 10.0).length()
+					var on_v := absf(fx - 10.0) <= 0.5 and dist_c >= 3.5 and dist_c <= 7.5
+					var on_h := absf(fy - 10.0) <= 0.5 and dist_c >= 3.5 and dist_c <= 7.5
 					if on_v or on_h:
 						in_line += 1
 					# 圆点: 半径 1.25 的圆

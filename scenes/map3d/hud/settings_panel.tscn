@@ -18,7 +18,7 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-color = Color(0.02, 0.03, 0.06, 0.82)
+color = Color(0.04, 0.04, 0.045, 0.82)
 
 [node name="Center" type="CenterContainer" parent="."]
 layout_mode = 1
@@ -49,13 +49,13 @@ theme_override_constants/separation = 10
 
 [node name="Title" type="Label" parent="Center/Panel/Margin/VBox/Head"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.435294, 0.913725, 0.690196, 1)
+theme_override_colors/font_color = Color(0.91, 0.902, 0.874, 1)
 theme_override_font_sizes/font_size = 16
 text = "游戏设置"
 
 [node name="Hint" type="Label" parent="Center/Panel/Margin/VBox/Head"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.560784, 0.65098, 0.784314, 1)
+theme_override_colors/font_color = Color(0.604, 0.604, 0.58, 1)
 theme_override_font_sizes/font_size = 10
 text = "修改即时生效 · 自动保存"
 
@@ -65,9 +65,9 @@ size_flags_horizontal = 3
 
 [node name="BtnBack" type="Button" parent="Center/Panel/Margin/VBox/Head"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.560784, 0.65098, 0.784314, 1)
+theme_override_colors/font_color = Color(0.604, 0.604, 0.58, 1)
 theme_override_font_sizes/font_size = 12
-text = "‹ 返回游戏"
+text = "返回游戏"
 
 [node name="HSep" type="HSeparator" parent="Center/Panel/Margin/VBox"]
 layout_mode = 2
@@ -88,7 +88,7 @@ theme_override_constants/separation = 8
 
 [node name="BtnReset" type="Button" parent="Center/Panel/Margin/VBox/Footer"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.560784, 0.65098, 0.784314, 1)
+theme_override_colors/font_color = Color(0.604, 0.604, 0.58, 1)
 theme_override_font_sizes/font_size = 12
 text = "恢复默认"
 
@@ -98,6 +98,6 @@ size_flags_horizontal = 3
 
 [node name="BtnDone" type="Button" parent="Center/Panel/Margin/VBox/Footer"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.435294, 0.913725, 0.690196, 1)
+theme_override_colors/font_color = Color(0.91, 0.902, 0.874, 1)
 theme_override_font_sizes/font_size = 12
 text = "完成"

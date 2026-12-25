@@ -36,7 +36,7 @@ func _ready() -> void:
 		style.bg_color = HudTheme.PANEL_BG
 		style.border_color = HudTheme.PANEL_BORDER
 		style.set_border_width_all(1)
-		style.set_corner_radius_all(8)
+		style.set_corner_radius_all(2)
 		panel.add_theme_stylebox_override("panel", style)
 	_build()
 
@@ -70,7 +70,7 @@ func _build() -> void:
 	help_text.fit_content = true
 	help_text.scroll_active = false
 	help_text.add_theme_font_size_override("normal_font_size", 11)
-	help_text.add_theme_color_override("default_color", HudTheme.CHAT_TEXT)
+	help_text.add_theme_color_override("default_color", HudTheme.TEXT)
 	help_text.text = "[b]移动[/b]  WASD / 方向键\n[b]跳跃[/b]  空格\n[b]瞄准[/b]  鼠标\n[b]射击[/b]  鼠标左键\n[b]视角[/b]  V 切换第一 / 第三人称\n[b]聊天[/b]  T\n[b]上床 / 起床[/b]  E\n[b]返回游戏[/b]  ESC (设置页) 或点击空白处重新锁定鼠标"
 	help.add_child(help_text)
 
@@ -80,7 +80,7 @@ func _make_section(title: String) -> VBoxContainer:
 	var lbl := Label.new()
 	lbl.text = title
 	lbl.add_theme_font_size_override("font_size", 13)
-	lbl.add_theme_color_override("font_color", HudTheme.SIGNAL)
+	lbl.add_theme_color_override("font_color", HudTheme.TEXT)
 	box.add_child(lbl)
 	box.add_child(HSeparator.new())
 	return box
@@ -92,7 +92,7 @@ func _make_slider_row(parent: Control, title: String, key: String, min_v: float,
 	lbl.text = title
 	lbl.custom_minimum_size = Vector2(120, 0)
 	lbl.add_theme_font_size_override("font_size", 11)
-	lbl.add_theme_color_override("font_color", HudTheme.CHAT_TEXT)
+	lbl.add_theme_color_override("font_color", HudTheme.TEXT)
 	row.add_child(lbl)
 	var slider := HSlider.new()
 	slider.min_value = min_v
@@ -108,7 +108,7 @@ func _make_slider_row(parent: Control, title: String, key: String, min_v: float,
 	val.custom_minimum_size = Vector2(52, 0)
 	val.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	val.add_theme_font_size_override("font_size", 11)
-	val.add_theme_color_override("font_color", HudTheme.AMBER)
+	val.add_theme_color_override("font_color", HudTheme.WARN)
 	row.add_child(val)
 	parent.add_child(row)
 	_sliders[key] = slider
@@ -121,7 +121,7 @@ func _make_check_row(parent: Control, title: String, desc: String, key: String) 
 	check.text = title
 	check.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	check.add_theme_font_size_override("font_size", 11)
-	check.add_theme_color_override("font_color", HudTheme.CHAT_TEXT)
+	check.add_theme_color_override("font_color", HudTheme.TEXT)
 	check.toggled.connect(func(on: bool) -> void:
 		_settings[key] = on
 		settings_changed.emit(_settings.duplicate()))
@@ -129,7 +129,7 @@ func _make_check_row(parent: Control, title: String, desc: String, key: String) 
 	var d := Label.new()
 	d.text = desc
 	d.add_theme_font_size_override("font_size", 10)
-	d.add_theme_color_override("font_color", HudTheme.STEEL)
+	d.add_theme_color_override("font_color", HudTheme.DIM)
 	row.add_child(d)
 	parent.add_child(row)
 	_checks[key] = check
@@ -141,7 +141,7 @@ func _make_view_row(parent: Control) -> void:
 	lbl.text = "视角模式"
 	lbl.custom_minimum_size = Vector2(120, 0)
 	lbl.add_theme_font_size_override("font_size", 11)
-	lbl.add_theme_color_override("font_color", HudTheme.CHAT_TEXT)
+	lbl.add_theme_color_override("font_color", HudTheme.TEXT)
 	row.add_child(lbl)
 	var option := OptionButton.new()
 	option.add_item("第一人称")

@@ -21,7 +21,7 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-color = Color(0.027451, 0.039216, 0.070588, 0.6)
+color = Color(0.06, 0.06, 0.065, 0.6)
 
 [node name="VBox" type="VBoxContainer" parent="."]
 layout_mode = 1
@@ -56,11 +56,11 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-color = Color(0.901961, 0.223529, 0.27451, 1)
+color = Color(0.77, 0.388, 0.353, 1)
 
 [node name="Text" type="Label" parent="VBox"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.560784, 0.65098, 0.784314, 1)
+theme_override_colors/font_color = Color(0.604, 0.604, 0.58, 1)
 theme_override_font_sizes/font_size = 10
 text = "HP 200 / 200"
 
@@ -69,12 +69,12 @@ layout_mode = 2
 theme_override_constants/separation = 6
 
 [node name="LblKills" type="Label" parent="VBox/StatKills"]
-theme_override_colors/font_color = Color(0.560784, 0.65098, 0.784314, 1)
+theme_override_colors/font_color = Color(0.604, 0.604, 0.58, 1)
 theme_override_font_sizes/font_size = 8
 text = "KILLS"
 
 [node name="ValKills" type="Label" parent="VBox/StatKills"]
-theme_override_colors/font_color = Color(0.917647, 0.94902, 1, 1)
+theme_override_colors/font_color = Color(0.91, 0.902, 0.874, 1)
 theme_override_font_sizes/font_size = 11
 text = "0"
 
@@ -83,12 +83,12 @@ layout_mode = 2
 theme_override_constants/separation = 6
 
 [node name="LblDeaths" type="Label" parent="VBox/StatDeaths"]
-theme_override_colors/font_color = Color(0.560784, 0.65098, 0.784314, 1)
+theme_override_colors/font_color = Color(0.604, 0.604, 0.58, 1)
 theme_override_font_sizes/font_size = 8
 text = "DIES"
 
 [node name="ValDeaths" type="Label" parent="VBox/StatDeaths"]
-theme_override_colors/font_color = Color(0.917647, 0.94902, 1, 1)
+theme_override_colors/font_color = Color(0.91, 0.902, 0.874, 1)
 theme_override_font_sizes/font_size = 11
 text = "0"
 
@@ -97,11 +97,11 @@ layout_mode = 2
 theme_override_constants/separation = 6
 
 [node name="LblOnline" type="Label" parent="VBox/StatOnline"]
-theme_override_colors/font_color = Color(0.560784, 0.65098, 0.784314, 1)
+theme_override_colors/font_color = Color(0.604, 0.604, 0.58, 1)
 theme_override_font_sizes/font_size = 8
 text = "ON-LINE"
 
 [node name="ValOnline" type="Label" parent="VBox/StatOnline"]
-theme_override_colors/font_color = Color(0.917647, 0.94902, 1, 1)
+theme_override_colors/font_color = Color(0.91, 0.902, 0.874, 1)
 theme_override_font_sizes/font_size = 11
 text = "0"

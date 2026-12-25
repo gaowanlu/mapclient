@@ -46,16 +46,16 @@ func set_connection(state: ConnState) -> void:
 	match state:
 		ConnState.OFFLINE:
 			_conn_state.text = "离线"
-			_conn_state.add_theme_color_override("font_color", HudTheme.STEEL)
+			_conn_state.add_theme_color_override("font_color", HudTheme.DIM)
 		ConnState.CONNECTING:
 			_conn_state.text = "连接中"
-			_conn_state.add_theme_color_override("font_color", HudTheme.STEEL)
+			_conn_state.add_theme_color_override("font_color", HudTheme.DIM)
 		ConnState.ONLINE:
 			_conn_state.text = "已连接"
-			_conn_state.add_theme_color_override("font_color", HudTheme.SIGNAL)
+			_conn_state.add_theme_color_override("font_color", HudTheme.GOOD)
 		ConnState.ERROR:
 			_conn_state.text = "错误"
-			_conn_state.add_theme_color_override("font_color", HudTheme.EMBER)
+			_conn_state.add_theme_color_override("font_color", HudTheme.BAD)
 
 func set_user(id: String) -> void:
 	if _tval_user:
@@ -72,7 +72,7 @@ func set_sequence(seq: int) -> void:
 func set_rtt(ms: int) -> void:
 	if _tval_rtt:
 		_tval_rtt.text = str(ms) + "ms"
-		_tval_rtt.add_theme_color_override("font_color", HudTheme.SIGNAL)
+		_tval_rtt.add_theme_color_override("font_color", HudTheme.TEXT)
 
 func set_online(n: int) -> void:
 	if _tval_online:
@@ -80,15 +80,15 @@ func set_online(n: int) -> void:
 
 func set_console_open(open: bool) -> void:
 	if _console_tab:
-		_console_tab.text = "◂ 控制台" if open else "控制台 ▸"
+		_console_tab.text = "控制台"
 
 func set_authority_open(open: bool) -> void:
 	if _authority_tab:
-		_authority_tab.text = "◂ 漂移" if open else "漂移 ▸"
+		_authority_tab.text = "漂移"
 
 func set_settings_open(open: bool) -> void:
 	if _settings_tab:
-		_settings_tab.text = "◂ 设置" if open else "设置 ▸"
+		_settings_tab.text = "设置"
 
 func reset() -> void:
 	set_connection(ConnState.OFFLINE)

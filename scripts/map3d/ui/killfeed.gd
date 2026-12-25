@@ -15,7 +15,7 @@ func push(text: String) -> void:
 		return
 	var lbl := Label.new()
 	lbl.text = text
-	lbl.add_theme_color_override("font_color", HudTheme.EMBER)
+	lbl.add_theme_color_override("font_color", HudTheme.CHAT_TEXT)
 	lbl.add_theme_font_size_override("font_size", 11)
 	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_vbox.add_child(lbl)

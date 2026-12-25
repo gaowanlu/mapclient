@@ -39,8 +39,8 @@ func _rebuild() -> void:
 		return
 	var bbcode := ""
 	for line in _lines:
-		var color := "6fe9b0" if bool(line["self"]) else "ffc857"
-		bbcode += "[color=#%s]%s[/color] [color=#c6d6f0]%s[/color]\n" % [color, String(line["id"]), String(line["text"])]
+		var color := "c9a24b" if bool(line["self"]) else "9a9a94"
+		bbcode += "[color=#%s]%s[/color] [color=#cfccc4]%s[/color]\n" % [color, String(line["id"]), String(line["text"])]
 	_chat_log.text = bbcode
 
 func set_input_open(open: bool) -> void:

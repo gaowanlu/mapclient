@@ -45,7 +45,7 @@ func render(snapshot: Dictionary) -> void:
 	var good := bool(snapshot.get("drift_good", true))
 	if _drift_val:
 		_drift_val.text = "%.1f" % drift
-		_drift_val.add_theme_color_override("font_color", HudTheme.SIGNAL if good else HudTheme.AMBER)
+		_drift_val.add_theme_color_override("font_color", HudTheme.GOOD if good else HudTheme.WARN)
 	var local_pos: Vector3 = snapshot.get("local_pos", Vector3.ZERO)
 	var server_pos: Vector3 = snapshot.get("server_pos", Vector3.ZERO)
 	if _cp_self_id:
@@ -66,7 +66,7 @@ func _render_others(snapshot: Dictionary) -> void:
 		child.queue_free()
 	var others: Array = snapshot.get("others", [])
 	if _toggle_others:
-		_toggle_others.text = "其他玩家 (%d) %s" % [others.size(), "▴" if _others_open else "▾"]
+		_toggle_others.text = "其他玩家 (%d)%s" % [others.size(), " -" if _others_open else ""]
 	if others.is_empty():
 		var empty_lbl := Label.new()
 		empty_lbl.text = "暂无其他玩家"
@@ -79,5 +79,5 @@ func _render_others(snapshot: Dictionary) -> void:
 		var line := Label.new()
 		line.text = "[%s] X%.2f Y%.2f Z%.2f" % [str(other.get("id", "")), t.x, t.y, t.z]
 		line.add_theme_font_size_override("font_size", 10)
-		line.add_theme_color_override("font_color", HudTheme.STEEL)
+		line.add_theme_color_override("font_color", HudTheme.DIM)
 		_cp_others.add_child(line)

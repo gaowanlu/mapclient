@@ -18,7 +18,7 @@ offset_top = 222.0
 offset_right = 290.0
 offset_bottom = 308.0
 mouse_filter = 2
-theme_override_colors/default_color = Color(0.776471, 0.839216, 0.941176, 1)
+theme_override_colors/default_color = Color(0.81, 0.80, 0.77, 1)
 theme_override_font_sizes/normal_font_size = 11
 bbcode_enabled = true
 scroll_following = true
@@ -39,7 +39,7 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-color = Color(0.0235294, 0.0352941, 0.0627451, 0.85)
+color = Color(0.05, 0.05, 0.055, 0.85)
 
 [node name="Border" type="ColorRect" parent="ChatInputBar" unique_id=1051021397]
 layout_mode = 1
@@ -47,7 +47,7 @@ anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
 offset_bottom = 1.0
-color = Color(0.435294, 0.913725, 0.690196, 0.35)
+color = Color(0.91, 0.902, 0.874, 0.35)
 
 [node name="Row" type="HBoxContainer" parent="ChatInputBar" unique_id=122974088]
 layout_mode = 1
@@ -64,9 +64,9 @@ theme_override_constants/separation = 8
 
 [node name="Prompt" type="Label" parent="ChatInputBar/Row" unique_id=1228305517]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.435294, 0.913725, 0.690196, 1)
+theme_override_colors/font_color = Color(0.91, 0.902, 0.874, 1)
 theme_override_font_sizes/font_size = 12
-text = "›"
+text = ">"
 
 [node name="ChatInput" type="LineEdit" parent="ChatInputBar/Row" unique_id=1166994848]
 layout_mode = 2
@@ -74,7 +74,7 @@ size_flags_horizontal = 3
 placeholder_text = "输入消息…  (Enter 发送 · Esc 取消)"
 
 [node name="ChatSend" type="Button" parent="ChatInputBar/Row" unique_id=606181293]
-modulate = Color(0.435294, 0.913725, 0.690196, 1)
+modulate = Color(0.91, 0.902, 0.874, 1)
 custom_minimum_size = Vector2(56, 0)
 layout_mode = 2
 text = "发送"

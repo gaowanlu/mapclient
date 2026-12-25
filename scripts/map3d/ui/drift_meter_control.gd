@@ -8,9 +8,9 @@ const CANVAS_W := 440
 const CANVAS_H := 80
 const DRIFT_MAX := 20.0
 
-const C_BASELINE := Color(0.561, 0.651, 0.784, 0.18)
-const C_GOOD := Color(0.435, 0.914, 0.690)
-const C_WARN := Color(1.0, 0.784, 0.341)
+const C_BASELINE := Color(0.55, 0.55, 0.52, 0.25)
+const C_GOOD := Color(0.56, 0.66, 0.56)
+const C_WARN := Color(0.788, 0.639, 0.294)
 
 func init(view_model: HudViewModel) -> void:
 	_vm = view_model

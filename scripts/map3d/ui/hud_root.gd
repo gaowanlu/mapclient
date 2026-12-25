@@ -73,6 +73,7 @@ func set_player_controller(pc: Node) -> void:
 	_player_controller = pc
 
 func _ready() -> void:
+	_apply_theme()
 	_bind_panels()
 	if _telemetry:
 		_telemetry.reset()
@@ -80,6 +81,70 @@ func _ready() -> void:
 		_console.append_log("等待连接…")
 	_load_settings()
 	set_console(true)
+
+## 统一按钮/输入/滑杆外观: 平面深灰、2px 直角、无荧光描边。
+## 子场景里未单独覆写样式的控件自动继承; 遥测页签保留自己的 StyleBox。
+func _apply_theme() -> void:
+	var ui_theme := Theme.new()
+	ui_theme.set_color("font_color", "Button", HudTheme.TEXT)
+	ui_theme.set_color("font_hover_color", "Button", HudTheme.TEXT)
+	ui_theme.set_color("font_pressed_color", "Button", HudTheme.TEXT)
+	ui_theme.set_color("font_focus_color", "Button", HudTheme.TEXT)
+	ui_theme.set_color("font_disabled_color", "Button", HudTheme.FAINT)
+	ui_theme.set_font_size("font_size", "Button", 12)
+	var normal := StyleBoxFlat.new()
+	normal.bg_color = HudTheme.BUTTON_BG
+	normal.set_border_width_all(1)
+	normal.border_color = HudTheme.FIELD_BORDER
+	normal.set_corner_radius_all(2)
+	normal.content_margin_left = 12.0
+	normal.content_margin_right = 12.0
+	normal.content_margin_top = 6.0
+	normal.content_margin_bottom = 6.0
+	var hover := normal.duplicate() as StyleBoxFlat
+	hover.bg_color = HudTheme.BUTTON_HOVER
+	var pressed := normal.duplicate() as StyleBoxFlat
+	pressed.bg_color = Color(0.09, 0.09, 0.10, 0.95)
+	ui_theme.set_stylebox("normal", "Button", normal)
+	ui_theme.set_stylebox("hover", "Button", hover)
+	ui_theme.set_stylebox("pressed", "Button", pressed)
+	ui_theme.set_stylebox("focus", "Button", StyleBoxEmpty.new())
+	ui_theme.set_stylebox("disabled", "Button", normal)
+	for ctrl in ["LineEdit", "CheckButton", "OptionButton"]:
+		ui_theme.set_color("font_color", ctrl, HudTheme.TEXT)
+		ui_theme.set_color("font_hover_color", ctrl, HudTheme.TEXT)
+		ui_theme.set_color("font_pressed_color", ctrl, HudTheme.TEXT)
+		ui_theme.set_font_size("font_size", ctrl, 12)
+	var field := StyleBoxFlat.new()
+	field.bg_color = HudTheme.FIELD_BG
+	field.set_border_width_all(1)
+	field.border_color = HudTheme.FIELD_BORDER
+	field.set_corner_radius_all(2)
+	field.content_margin_left = 8.0
+	field.content_margin_right = 8.0
+	field.content_margin_top = 5.0
+	field.content_margin_bottom = 5.0
+	ui_theme.set_stylebox("normal", "LineEdit", field)
+	var field_focus := field.duplicate() as StyleBoxFlat
+	field_focus.border_color = HudTheme.DIM
+	ui_theme.set_stylebox("focus", "LineEdit", field_focus)
+	ui_theme.set_stylebox("normal", "CheckButton", StyleBoxEmpty.new())
+	ui_theme.set_stylebox("hover", "CheckButton", StyleBoxEmpty.new())
+	ui_theme.set_stylebox("pressed", "CheckButton", StyleBoxEmpty.new())
+	ui_theme.set_stylebox("normal", "OptionButton", normal)
+	ui_theme.set_stylebox("hover", "OptionButton", hover)
+	ui_theme.set_stylebox("pressed", "OptionButton", pressed)
+	ui_theme.set_stylebox("focus", "OptionButton", StyleBoxEmpty.new())
+	ui_theme.set_color("font_color", "HSlider", HudTheme.DIM)
+	ui_theme.set_color("font_hover_color", "HSlider", HudTheme.TEXT)
+	var groove := StyleBoxFlat.new()
+	groove.bg_color = Color(0.2, 0.2, 0.21)
+	groove.set_corner_radius_all(1)
+	ui_theme.set_stylebox("groove", "HSlider", groove)
+	ui_theme.set_stylebox("grabber_area", "HSlider", StyleBoxEmpty.new())
+	ui_theme.set_color("font_color", "Label", HudTheme.TEXT)
+	ui_theme.set_font_size("font_size", "Label", 12)
+	theme = ui_theme
 
 func _bind_panels() -> void:
 	_telemetry = get_node_or_null("TelemetryBar") as TelemetryBar
