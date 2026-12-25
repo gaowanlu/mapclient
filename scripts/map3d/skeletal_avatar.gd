@@ -182,21 +182,24 @@ static func animate(rig: Dictionary, state: Dictionary, delta: float) -> void:
 		var swing := sin(phase)
 		var swing2 := sin(phase + PI)  # 反相 (对侧腿)
 
+		# X 轴正旋转: 下垂肢体 (-Y) 转向前方 (-Z), 上身 (+Y) 转向后方。
+		# 故手臂前举/躯干前倾取负号翻正 (此前手臂指向后方、胸部向后仰),
+		# 膝关节屈曲取负号 (小腿向后收), 髋摆动符号不变。
 		target["left_hip"]["rx"] = swing * hip_swing * speed
 		target["right_hip"]["rx"] = swing2 * hip_swing * speed
-		target["left_knee"]["rx"] = maxf(0.0, -swing) * knee_bend * speed
-		target["right_knee"]["rx"] = maxf(0.0, -swing2) * knee_bend * speed
+		target["left_knee"]["rx"] = -maxf(0.0, -swing) * knee_bend * speed
+		target["right_knee"]["rx"] = -maxf(0.0, -swing2) * knee_bend * speed
 		target["left_ankle"]["rx"] = -swing * 0.35 * speed
 		target["right_ankle"]["rx"] = -swing2 * 0.35 * speed
-		target["chest"]["rx"] = torso_lean * speed
+		target["chest"]["rx"] = -torso_lean * speed
 		target["chest"]["ry"] = -swing * 0.12 * speed
-		target["head"]["rx"] = -torso_lean * 0.5 * speed
-		target["left_shoulder"]["rx"] = -0.8
+		target["head"]["rx"] = torso_lean * 0.5 * speed
+		target["left_shoulder"]["rx"] = 0.8
 		target["left_shoulder"]["ry"] = -0.3
-		target["right_shoulder"]["rx"] = -0.8
+		target["right_shoulder"]["rx"] = 0.8
 		target["right_shoulder"]["ry"] = 0.3
-		target["left_elbow"]["rx"] = -0.6
-		target["right_elbow"]["rx"] = -0.6
+		target["left_elbow"]["rx"] = 0.6
+		target["right_elbow"]["rx"] = 0.6
 		target["left_wrist"]["rx"] = 0.3
 		target["right_wrist"]["rx"] = 0.3
 		target["pelvis"]["pos_y"] = abs(sin(phase)) * (RUN_BOB_AMP if speed >= 0.5 else 0.04) * speed
@@ -207,29 +210,30 @@ static func animate(rig: Dictionary, state: Dictionary, delta: float) -> void:
 		target["pelvis"]["pos_y"] = breath * IDLE_BREATH_AMP
 		target["head"]["rx"] = sin(time * 0.23 * TAU) * IDLE_SWAY_AMP
 		target["neck"]["rz"] = sin(time * 0.17 * TAU) * IDLE_SWAY_AMP * 0.5
-		target["left_shoulder"]["rx"] = -0.8
+		target["left_shoulder"]["rx"] = 0.8
 		target["left_shoulder"]["ry"] = -0.3
-		target["right_shoulder"]["rx"] = -0.8
+		target["right_shoulder"]["rx"] = 0.8
 		target["right_shoulder"]["ry"] = 0.3
-		target["left_elbow"]["rx"] = -0.6
-		target["right_elbow"]["rx"] = -0.6
+		target["left_elbow"]["rx"] = 0.6
+		target["right_elbow"]["rx"] = 0.6
 		target["left_wrist"]["rx"] = 0.3
 		target["right_wrist"]["rx"] = 0.3
 
 	if not on_ground:
 		# ---- 空中: 抱膝 (上升) / 伸腿 (下落) ----
 		if vel_y > 0.0:
-			target["left_hip"]["rx"] = -JUMP_TUCK
-			target["right_hip"]["rx"] = -JUMP_TUCK
-			target["left_knee"]["rx"] = JUMP_KNEE
-			target["right_knee"]["rx"] = JUMP_KNEE
+			# 抱膝: 大腿向前收 (髋正), 小腿向后屈 (膝负)
+			target["left_hip"]["rx"] = JUMP_TUCK
+			target["right_hip"]["rx"] = JUMP_TUCK
+			target["left_knee"]["rx"] = -JUMP_KNEE
+			target["right_knee"]["rx"] = -JUMP_KNEE
 			target["left_ankle"]["rx"] = 0.3
 			target["right_ankle"]["rx"] = 0.3
 		else:
 			target["left_hip"]["rx"] = FALL_POSE
 			target["right_hip"]["rx"] = FALL_POSE
-			target["left_knee"]["rx"] = 0.4
-			target["right_knee"]["rx"] = 0.4
+			target["left_knee"]["rx"] = -0.4
+			target["right_knee"]["rx"] = -0.4
 			target["left_ankle"]["rx"] = -0.2
 			target["right_ankle"]["rx"] = -0.2
 
@@ -387,8 +391,8 @@ static func _build_arm(chest: Node3D, mats: Dictionary, side_name: String, rig: 
 	var shoulder := Node3D.new()
 	shoulder.name = side_name + "Shoulder"
 	shoulder.position = Vector3(side * SHOULDER_W * 0.5, TORSO_H - 0.05, 0)
-	# 默认瞄准姿势: 肩上抬 (手臂向前平举)
-	shoulder.rotation = Vector3(-0.8, side * 0.3, 0.0)
+	# 默认瞄准姿势: 肩上抬 (手臂向前平举, X 正旋转使 -Y 转向前方 -Z)
+	shoulder.rotation = Vector3(0.8, side * 0.3, 0.0)
 	chest.add_child(shoulder)
 	rig[side_name.to_lower() + "_shoulder"] = shoulder
 
@@ -399,8 +403,8 @@ static func _build_arm(chest: Node3D, mats: Dictionary, side_name: String, rig: 
 	var elbow := Node3D.new()
 	elbow.name = side_name + "Elbow"
 	elbow.position = Vector3(0, -UPPER_ARM_LEN, 0)
-	# 默认瞄准姿势: 肘部弯曲 (前臂向上)
-	elbow.rotation = Vector3(-0.6, 0.0, 0.0)
+	# 默认瞄准姿势: 肘部弯曲 (前臂向前收)
+	elbow.rotation = Vector3(0.6, 0.0, 0.0)
 	shoulder.add_child(elbow)
 	rig[side_name.to_lower() + "_elbow"] = elbow
 

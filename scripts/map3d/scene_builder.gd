@@ -317,7 +317,7 @@ func _build_view_arm(is_right: bool) -> Node3D:
 	root.name = "ViewArm" + ("R" if is_right else "L")
 	# 肩部位置: 下方偏外, 略靠前; 旋转: 手臂向前上方指向枪
 	root.position = Vector3(side * 0.32, -0.42, 0.18)
-	root.rotation = Vector3(-0.9, side * 0.25, side * -0.2)
+	root.rotation = Vector3(0.9, side * 0.25, side * -0.2)
 
 	# 上臂 (从肩指向肘)
 	var upper := _make_arm_cylinder(ARM_UPPER_LEN, mat)
@@ -329,7 +329,7 @@ func _build_view_arm(is_right: bool) -> Node3D:
 	elbow.name = "Elbow"
 	elbow.position = Vector3(0, -ARM_UPPER_LEN, 0)
 	# 肘部弯曲: 前臂向内收向枪身
-	elbow.rotation = Vector3(-0.5, 0, side * 0.3)
+	elbow.rotation = Vector3(0.5, 0, side * 0.3)
 	root.add_child(elbow)
 
 	# 前臂 (从肘指向腕)

@@ -46,7 +46,9 @@ func _draw() -> void:
 		draw_circle(Vector2(sx, sz), 4.0, C_SELF)
 		
 		var yaw: float = session.get("yaw", 0.0)
-		var line_end := Vector2(sx + sin(yaw) * 11.0, sz + cos(yaw) * 11.0)
+		# 前向为 (-sin(yaw), -cos(yaw)) (与相机/角色 -Z 朝向一致);
+		# 小地图 canvas X=世界 X、canvas Y=世界 Z, 故朝向线取负值。
+		var line_end := Vector2(sx - sin(yaw) * 11.0, sz - cos(yaw) * 11.0)
 		draw_line(Vector2(sx, sz), line_end, C_SELF, 2.0)
 	
 	var players: Dictionary = store.get("players", {})
