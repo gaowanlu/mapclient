@@ -3595,6 +3595,11 @@ class ProtoMap3DBoxData:
 		service.field = __collide
 		data[__collide.tag] = service
 		
+		__boundary = PBField.new("boundary", PB_DATA_TYPE.BOOL, PB_RULE.OPTIONAL, 9, true, DEFAULT_VALUES_3[PB_DATA_TYPE.BOOL])
+		service = PBServiceField.new()
+		service.field = __boundary
+		data[__boundary.tag] = service
+		
 	var data = {}
 	
 	var __x: PBField
@@ -3700,6 +3705,19 @@ class ProtoMap3DBoxData:
 		__collide.value = DEFAULT_VALUES_3[PB_DATA_TYPE.BOOL]
 	func set_collide(value : bool) -> void:
 		__collide.value = value
+	
+	var __boundary: PBField
+	func has_boundary() -> bool:
+		if __boundary.value != null:
+			return true
+		return false
+	func get_boundary() -> bool:
+		return __boundary.value
+	func clear_boundary() -> void:
+		data[9].state = PB_SERVICE_STATE.UNFILLED
+		__boundary.value = DEFAULT_VALUES_3[PB_DATA_TYPE.BOOL]
+	func set_boundary(value : bool) -> void:
+		__boundary.value = value
 	
 	func _to_string() -> String:
 		return PBPacker.message_to_string(data)

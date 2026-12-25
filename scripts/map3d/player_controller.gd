@@ -643,6 +643,7 @@ func shift_world(dx: float, dz: float) -> void:
 ## ---- 立体 AABB 碰撞辅助 (与服务器 Map3DPhysicsLogic 完全一致) ----
 ## 玩家碰撞体: XZ 平面为半边长 PLAYER_RADIUS 的方柱, Y 方向 [脚底, 脚底+BODY_HEIGHT];
 ## 碰撞盒为完整 AABB (含 Y 上下表面): 支持站上盒顶/楼顶、自动上下台阶(楼梯)、头顶碰撞。
+## 边界围墙 (boundary): 脚底高于墙顶时仅钳制朝地图中心外侧的一面, 墙顶可站立、内侧可走下。
 
 func _obstacles() -> Array:
 	if _state == null:
@@ -673,6 +674,22 @@ func _can_stand_at(x: float, z: float, feet_y: float, r: float, body_height: flo
 			return false
 	return true
 
+## 边界围墙外侧钳制 (与服务器 ClampBoundaryOuterSide 一致): 本地坐标原点即地图中心,
+## 墙在中心西/北侧时外侧为 -X/-Z, 在东/南侧时外侧为 +X/+Z。把角色中心夹回墙体实际
+## 投影 (half, 不含身体半径扩张), 只钳制朝地图中心外侧的一面: 墙顶可站立、内侧可走下,
+## 但中心不得越过外侧面。仅在按身体半径扩张后仍与墙体 XZ 投影重叠时调用,
+## 不把已在墙外的角色瞬移回墙内。
+func _clamp_boundary_outer_side(pos: Vector3, box_pos: Vector3, box_half: Vector3) -> Vector3:
+	if box_pos.x < -Config.COLLIDE_EPS and pos.x < box_pos.x - box_half.x:
+		pos.x = box_pos.x - box_half.x
+	elif box_pos.x > Config.COLLIDE_EPS and pos.x > box_pos.x + box_half.x:
+		pos.x = box_pos.x + box_half.x
+	if box_pos.z < -Config.COLLIDE_EPS and pos.z < box_pos.z - box_half.z:
+		pos.z = box_pos.z - box_half.z
+	elif box_pos.z > Config.COLLIDE_EPS and pos.z > box_pos.z + box_half.z:
+		pos.z = box_pos.z + box_half.z
+	return pos
+
 ## 水平碰撞解析 (含可选自动上台阶): 每次把重叠按 X/Z 中穿透较浅的一轴完全移出;
 ## 若满足上台阶条件则抬升脚底到盒顶, 避免被低矮台阶/楼梯挡住。
 ## st 为预测状态 ({vy, onGround}, 自动上台阶时清 vy); feet_y_override 可指定判定用脚底高度。
@@ -688,9 +705,15 @@ func _resolve_horizontal(pos: Vector3, r: float, allow_step_up: bool, st = null,
 		var box_pos: Vector3 = mesh.position
 		var box_half: Vector3 = o.get("half", Vector3.ZERO)
 		var feet_y: float = pos.y if feet_y_override == null else float(feet_y_override)
-		if not _overlaps_xz(pos.x, pos.z, r, box_pos, box_half) or not _overlaps_body_vertical(feet_y, body_height, box_pos, box_half):
+		if not _overlaps_xz(pos.x, pos.z, r, box_pos, box_half):
 			continue
 		var top := box_pos.y + box_half.y
+		if not _overlaps_body_vertical(feet_y, body_height, box_pos, box_half):
+			# 脚底已高于墙顶 (站墙顶/越过墙顶): 仅钳制边界围墙外侧面, 堵住从墙顶向外走出、
+			# 以及跳跃中脚底越过墙顶后向外漂移落到墙外侧的逃逸通道
+			if bool(o.get("boundary", false)) and feet_y >= top - Config.COLLIDE_EPS:
+				pos = _clamp_boundary_outer_side(pos, box_pos, box_half)
+			continue
 		var step_delta := top - feet_y
 		if can_step_up and step_delta > Config.COLLIDE_EPS and step_delta <= Config.MAX_STEP_HEIGHT + Config.COLLIDE_EPS and _can_stand_at(pos.x, pos.z, top, r, body_height):
 			# 自动上台阶: 抬到盒顶并清除竖直速度

@@ -32,7 +32,7 @@ func _get_brick_material() -> ShaderMaterial:
 
 ## 创建盒体 mesh, 位置 (x, GROUND_Y + yRel, z); collide 时加入 store.obstacles / obstacleMeshes。
 ## 障碍物 / 建筑 / 围墙统一使用程序化红砖墙材质 (color 参数保留兼容, 不参与外观)。
-func add_box(x: float, y_rel: float, z: float, w: float, h: float, d: float, _color: Color, collide: bool = true) -> MeshInstance3D:
+func add_box(x: float, y_rel: float, z: float, w: float, h: float, d: float, _color: Color, collide: bool = true, boundary: bool = false) -> MeshInstance3D:
 	var mesh := BoxMesh.new()
 	mesh.size = Vector3(w, h, d)
 
@@ -48,6 +48,7 @@ func add_box(x: float, y_rel: float, z: float, w: float, h: float, d: float, _co
 		_store_obstacles().append({
 			"mesh": m,
 			"half": Vector3(w / 2.0, h / 2.0, d / 2.0),
+			"boundary": boundary,
 		})
 		_store_obstacle_meshes().append(m)
 	return m
@@ -78,9 +79,10 @@ func build_map_from_server(data: Dictionary) -> void:
 		var bd: float = float(b.get("d", 0)) / Config.MAP_DATA_SCALE
 		var col: int = int(b.get("color", 0))
 		var collide: bool = bool(b.get("collide", true))
+		var boundary: bool = bool(b.get("boundary", false))
 		var c: Color = _color_from_hex(col)
 
-		add_box(bx, by, bz, bw, bh, bd, c, collide)
+		add_box(bx, by, bz, bw, bh, bd, c, collide, boundary)
 
 	for bed_data in beds:
 		var bd_dict := _msg_to_dict(bed_data)
@@ -253,7 +255,7 @@ func _clear_map_meshes() -> void:
 ## 将消息对象转换为字典 (通过 getter 方法提取字段值)。
 func _msg_to_dict(msg) -> Dictionary:
 	var result := {}
-	var box_fields = ["x", "y", "z", "w", "h", "d", "color", "collide"]
+	var box_fields = ["x", "y", "z", "w", "h", "d", "color", "collide", "boundary"]
 	var bed_fields = ["bedId", "x", "y", "z", "w", "h", "d", "rotY", "color"]
 
 	if msg.has_method("get_x"):
