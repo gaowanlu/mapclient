@@ -1,8 +1,10 @@
 [gd_scene format=3 uid="uid://pahaniqbgr1u"]
 
-[ext_resource type="Script" uid="uid://yck40g8575fp" path="res://scripts/map3d/drift_meter_control.gd" id="1_drift"]
+[ext_resource type="Script" path="res://scripts/map3d/ui/authority_panel.gd" id="1_authority"]
+[ext_resource type="Script" uid="uid://bggqkjcq5xtyo" path="res://scripts/map3d/ui/drift_meter_control.gd" id="1_drift"]
 
 [node name="AuthorityPanel" type="Control" unique_id=2054293698]
+script = ExtResource("1_authority")
 visible = false
 layout_mode = 3
 anchors_preset = 15

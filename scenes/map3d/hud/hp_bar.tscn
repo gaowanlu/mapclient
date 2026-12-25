@@ -1,6 +1,8 @@
 [gd_scene format=3 uid="uid://doq1cg5akvlv6"]
+[ext_resource type="Script" path="res://scripts/map3d/ui/hp_bar.gd" id="1_hp"]
 
 [node name="HPBar" type="Control"]
+script = ExtResource("1_hp")
 layout_mode = 3
 anchors_preset = 2
 anchor_top = 1.0

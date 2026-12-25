@@ -1,6 +1,6 @@
 [gd_scene format=3 uid="uid://cocfb5rlhxesi"]
 
-[ext_resource type="Script" uid="uid://bftxuqdub77hs" path="res://scripts/map3d/crosshair.gd" id="1_crosshair"]
+[ext_resource type="Script" uid="uid://rqmhrsom8kcf" path="res://scripts/map3d/ui/crosshair.gd" id="1_crosshair"]
 
 [node name="Crosshair" type="Control" unique_id=845651987]
 layout_mode = 3

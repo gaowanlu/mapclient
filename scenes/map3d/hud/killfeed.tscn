@@ -1,6 +1,8 @@
 [gd_scene format=3 uid="uid://b7f74nf4vmiqt"]
+[ext_resource type="Script" path="res://scripts/map3d/ui/killfeed.gd" id="1_killfeed"]
 
 [node name="Killfeed" type="Control" unique_id=1126105332]
+script = ExtResource("1_killfeed")
 layout_mode = 3
 anchors_preset = 1
 anchor_left = 1.0

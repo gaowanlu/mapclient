@@ -1,6 +1,8 @@
 [gd_scene format=3 uid="uid://emllej1l3lsq"]
+[ext_resource type="Script" path="res://scripts/map3d/ui/damage_flash.gd" id="1_damage"]
 
 [node name="DamageFlash" type="Control" unique_id=1322432904]
+script = ExtResource("1_damage")
 layout_mode = 3
 anchors_preset = 15
 anchor_right = 1.0

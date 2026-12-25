@@ -1,6 +1,8 @@
 [gd_scene format=3 uid="uid://c8rc4f1fxt26h"]
+[ext_resource type="Script" path="res://scripts/map3d/ui/chat_panel.gd" id="1_chat"]
 
 [node name="ChatPanel" type="Control" unique_id=1613144924]
+script = ExtResource("1_chat")
 layout_mode = 3
 anchors_preset = 15
 anchor_right = 1.0

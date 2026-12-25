@@ -1,5 +1,7 @@
+class_name Crosshair
 extends Control
 # crosshair.gd — 准星渲染: 4× 超采样手工抗锯齿绘制十字线 + 圆点。
+# 后坐力动画归本控件 (原先由 ui_manager 驱动 scale/modulate)。
 
 ## 容器边长
 const SIZE := 20
@@ -12,6 +14,19 @@ const C_LINE := Color(1.0, 0.365, 0.365, 0.9)
 const C_DOT := Color(1.0, 0.365, 0.365, 1.0)
 
 var _tex: ImageTexture
+var _kick_tween: Tween
+
+## 准星后坐力动画 (scale 1.9→1, modulate.a 0.35→1, 0.14s, ease-out)。
+func kick() -> void:
+	if _kick_tween and _kick_tween.is_valid():
+		_kick_tween.kill()
+	scale = Vector2(1.9, 1.9)
+	modulate.a = 0.35
+	_kick_tween = create_tween()
+	_kick_tween.set_ease(Tween.EASE_OUT)
+	_kick_tween.set_trans(Tween.TRANS_QUAD)
+	_kick_tween.tween_property(self, "scale", Vector2.ONE, 0.14)
+	_kick_tween.parallel().tween_property(self, "modulate:a", 1.0, 0.14)
 
 func _ready() -> void:
 	custom_minimum_size = Vector2(SIZE, SIZE)

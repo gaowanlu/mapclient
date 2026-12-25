@@ -1,6 +1,8 @@
 [gd_scene format=3 uid="uid://i7jofvy0w3fj"]
+[ext_resource type="Script" path="res://scripts/map3d/ui/settings_panel.gd" id="1_settings"]
 
 [node name="SettingsPanel" type="Control"]
+script = ExtResource("1_settings")
 visible = false
 layout_mode = 3
 anchors_preset = 15

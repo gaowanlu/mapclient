@@ -20,21 +20,10 @@ var _world_builder: Node
 var _weapons: Node
 var _input_manager: Node
 
-var _btn_connect: Button
-var _btn_login: Button
-var _btn_enter: Button
-var _btn_create_user: Button
-var _btn_disconnect: Button
-var _btn_leave: Button
 var _disconnecting := false ## 手动断开已发起, 等待 on_close 清理 (防重复点击)
 var _leave_pending := false ## LEAVE_REQ 已发出, 等待 LEAVE_RES 确认后才本地清理
 var _disconnect_after_leave := false ## 在地图内断开: 先发 LEAVE_REQ, 确认/超时后关连接
 
-var _edit_url: LineEdit
-var _edit_user_id: LineEdit
-var _edit_password: LineEdit
-var _version_label: Label ## 只读: 客户端版本由 Config.CLIENT_VERSION 定版, 不可编辑
-var _edit_map_id: LineEdit
 
 var _rtt_timer: Timer
 
@@ -79,8 +68,7 @@ func _ready() -> void:
 	add_child(_input_manager)
 	_input_manager.init(_state, _net, _weapons, _player_controller, _ui)
 
-	_cache_console_nodes()
-	_wire_console_buttons()
+	_wire_hud()
 	_register_message_handlers()
 	_wire_net_callbacks()
 
@@ -93,90 +81,17 @@ func _ready() -> void:
 	if _ui:
 		_ui.log("✓ AVANT FPS 已初始化 (地面 Y=" + str(_state.session.get("GROUND_Y")) + ")")
 
-func _cache_console_nodes() -> void:
+## 订阅 HudRoot 的用户意图信号: 表单与按钮归 ConsolePanel 所有,
+## game_main 只处理网络动作 (与 UI 解耦)。
+func _wire_hud() -> void:
 	if not _ui:
-		if Config.DEBUG_LOG:
-			print("[Console] ✗ _ui 为 null")
 		return
-
-	var console := _ui.get_node_or_null("ConsolePanel")
-	if console == null:
-		if Config.DEBUG_LOG:
-			print("[Console] ✗ ConsolePanel 节点不存在")
-		return
-
-	var vbox := console.get_node_or_null("Scroll/VBox")
-	if vbox == null:
-		if Config.DEBUG_LOG:
-			print("[Console] ✗ Scroll/VBox 节点不存在")
-		return
-
-	var actions := vbox.get_node_or_null("Actions")
-	if actions:
-		_btn_connect = actions.get_node_or_null("BtnConnect")
-		_btn_login = actions.get_node_or_null("BtnLogin")
-		_btn_enter = actions.get_node_or_null("BtnEnter")
-		_btn_create_user = actions.get_node_or_null("BtnCreateUser")
-		_btn_disconnect = actions.get_node_or_null("BtnDisconnect")
-		_btn_leave = actions.get_node_or_null("BtnLeave")
-		if Config.DEBUG_LOG:
-			print("[Console] ✓ 按钮节点缓存完成: connect=" + str(_btn_connect != null) + ", login=" + str(_btn_login != null) + ", enter=" + str(_btn_enter != null) + ", createUser=" + str(_btn_create_user != null))
-	else:
-		if Config.DEBUG_LOG:
-			print("[Console] ✗ Actions 节点不存在")
-
-	var field_url := vbox.get_node_or_null("FieldUrl")
-	if field_url:
-		_edit_url = field_url.get_node_or_null("FeditUrl")
-
-	var field_user := vbox.get_node_or_null("FieldRow/FieldUserId")
-	if field_user:
-		_edit_user_id = field_user.get_node_or_null("FeditUserId")
-
-	var field_password := vbox.get_node_or_null("FieldRow/FieldPassword")
-	if field_password:
-		_edit_password = field_password.get_node_or_null("FeditPassword")
-
-	var field_version := vbox.get_node_or_null("FieldVersion")
-	if field_version:
-		_version_label = field_version.get_node_or_null("VersionValue")
-		if _version_label:
-			_version_label.text = Config.CLIENT_VERSION
-
-	var field_map_id := vbox.get_node_or_null("FieldMapId")
-	if field_map_id:
-		_edit_map_id = field_map_id.get_node_or_null("FeditMapId")
-
-func _wire_console_buttons() -> void:
-	if _btn_connect:
-		_btn_connect.pressed.connect(_on_btn_connect_pressed)
-		if Config.DEBUG_LOG:
-			print("[Console] ✓ 已连接按钮: 连接")
-
-	if _btn_login:
-		_btn_login.pressed.connect(_on_btn_login_pressed)
-		if Config.DEBUG_LOG:
-			print("[Console] ✓ 已连接按钮: 登录")
-
-	if _btn_enter:
-		_btn_enter.pressed.connect(_on_btn_enter_pressed)
-		if Config.DEBUG_LOG:
-			print("[Console] ✓ 已连接按钮: 进入3D地图")
-
-	if _btn_create_user:
-		_btn_create_user.pressed.connect(_on_btn_create_user_pressed)
-		if Config.DEBUG_LOG:
-			print("[Console] ✓ 已连接按钮: 注册账号")
-
-	if _btn_disconnect:
-		_btn_disconnect.pressed.connect(_on_btn_disconnect_pressed)
-		if Config.DEBUG_LOG:
-			print("[Console] ✓ 已连接按钮: 断开连接")
-
-	if _btn_leave:
-		_btn_leave.pressed.connect(_on_btn_leave_pressed)
-		if Config.DEBUG_LOG:
-			print("[Console] ✓ 已连接按钮: 离开3D地图")
+	_ui.connect_requested.connect(_on_connect_requested)
+	_ui.login_requested.connect(_on_login_requested)
+	_ui.enter_requested.connect(_on_enter_requested)
+	_ui.create_user_requested.connect(_on_create_user_requested)
+	_ui.disconnect_requested.connect(_on_disconnect_requested)
+	_ui.leave_requested.connect(_on_leave_requested)
 
 func _register_message_handlers() -> void:
 	_net.on_message(ProtoCmdScript.ProtoCmd.CS_RES_LOGIN, _on_message_login)
@@ -231,47 +146,37 @@ func _on_net_sent() -> void:
 	if _ui:
 		_ui.mark_seq()
 
-func _on_btn_connect_pressed() -> void:
+func _on_connect_requested(url: String, user_id: String) -> void:
 	if _net.is_socket_active():
 		return
 	_disconnecting = false
-
-	if _edit_user_id:
-		_ui.update_user(_edit_user_id.text.strip_edges())
-
-	_ui.set_conn("connecting")
-
-	if _edit_url:
-		var url := _edit_url.text.strip_edges()
-		if url.is_empty():
+	if not user_id.is_empty() and _ui:
+		_ui.update_user(user_id)
+	if _ui:
+		_ui.set_conn("connecting")
+	if url.is_empty():
+		if _ui:
 			_ui.set_conn("error")
 			_ui.log("✗ 连接失败: URL 不可为空")
-			return
-		_net.open(url)
+		return
+	_net.open(url)
 
-func _on_btn_login_pressed() -> void:
+func _on_login_requested(user_id: String, password: String) -> void:
 	if not _net.is_socket_connected():
 		return
-	if not _edit_user_id or not _edit_password:
-		_ui.log("✗ 登录失败: 输入不完整")
-		return
-
-	var user_id := _edit_user_id.text.strip_edges()
 	if user_id.is_empty():
 		_ui.log("✗ 登录失败: 用户名不可为空")
 		return
-
 	_ui.update_user(user_id)
-
 	# 版本由发行定版 (Config.CLIENT_VERSION), 不取任何用户输入。
 	var msg := {
 		"userId": user_id,
-		"password": _edit_password.text,
+		"password": password,
 		"version": Config.CLIENT_VERSION,
 	}
 	_net.send("ProtoCSReqLogin", msg, ProtoCmdScript.ProtoCmd.CS_REQ_LOGIN)
 
-func _on_btn_enter_pressed() -> void:
+func _on_enter_requested(map_id_text: String) -> void:
 	if Config.DEBUG_LOG:
 		print("[EnterMap] ▶ 点击了'进入3D地图'按钮")
 	
@@ -291,24 +196,19 @@ func _on_btn_enter_pressed() -> void:
 		print("[EnterMap] ✓ 已登录, selfId=" + str(self_id))
 	
 	var map_id := 4
-	if _edit_map_id:
-		var map_id_str := _edit_map_id.text.strip_edges()
+	if Config.DEBUG_LOG:
+		print("[EnterMap] 地图 ID 输入: '" + map_id_text + "'")
+	if map_id_text.is_empty():
 		if Config.DEBUG_LOG:
-			print("[EnterMap] 地图 ID 输入: '" + map_id_str + "'")
-		if map_id_str.is_empty():
-			if Config.DEBUG_LOG:
-				print("[EnterMap] ✗ 地图 ID 不可为空")
-			return
-		if not map_id_str.is_valid_int():
-			if Config.DEBUG_LOG:
-				print("[EnterMap] ✗ 地图 ID 必须为整数, 但得到: '" + map_id_str + "'")
-			return
-		map_id = map_id_str.to_int()
+			print("[EnterMap] ✗ 地图 ID 不可为空")
+		return
+	if not map_id_text.is_valid_int():
 		if Config.DEBUG_LOG:
-			print("[EnterMap] 地图 ID  来自输入: '" + map_id_str + "' → " + str(map_id))
-	else:
-		if Config.DEBUG_LOG:
-			print("[EnterMap] ✗ _edit_map_id 为 null")
+			print("[EnterMap] ✗ 地图 ID 必须为整数, 但得到: '" + map_id_text + "'")
+		return
+	map_id = map_id_text.to_int()
+	if Config.DEBUG_LOG:
+		print("[EnterMap] 地图 ID  来自输入: '" + map_id_text + "' → " + str(map_id))
 	
 	if Config.DEBUG_LOG:
 		print("[EnterMap] → 发送进入地图请求: mapId=" + str(map_id))
@@ -319,21 +219,12 @@ func _on_btn_enter_pressed() -> void:
 	}
 	_net.send("ProtoCSMap3DEnterReq", msg, ProtoCmdScript.ProtoCmd.CS_MAP3D_ENTER_REQ)
 
-func _on_btn_create_user_pressed() -> void:
-	if not _net.is_socket_connected():
+func _on_create_user_requested(user_id: String, password: String) -> void:
+	if not _net.is_socket_connected() or user_id.is_empty() or password.is_empty():
 		return
-	if not _edit_user_id or not _edit_password:
-		return
-
-	var user_id := _edit_user_id.text.strip_edges()
-	if user_id.is_empty():
-		return
-	if _edit_password.text.is_empty():
-		return
-
 	var msg := {
 		"userId": user_id,
-		"password": _edit_password.text,
+		"password": password,
 	}
 	_net.send("ProtoCSReqCreateUser", msg, ProtoCmdScript.ProtoCmd.CS_REQ_CREATE_USER)
 
@@ -341,7 +232,7 @@ func _on_btn_create_user_pressed() -> void:
 ## 在地图内时先发 LEAVE_REQ (best-effort), 等确认或 1.5s 超时后再关连接,
 ## 避免直接断开时服务器仍认为玩家在图内; 不在地图内直接关连接。
 ## 本地状态清理统一交给 _on_net_close (close 后 _poll 触发一次), 保证单点清理。
-func _on_btn_disconnect_pressed() -> void:
+func _on_disconnect_requested() -> void:
 	if _disconnecting or not _net.is_socket_active():
 		return
 	_disconnecting = true
@@ -362,7 +253,7 @@ func _on_btn_disconnect_pressed() -> void:
 ## 手动离开 3D 地图 (仍保持连接与登录态, 可直接再点"进入3D地图"或换地图)。
 ## 发送 PROTO_CMD_CS_MAP3D_LEAVE_REQ, 等 LEAVE_RES 确认后才本地清理;
 ## 若连接先断开, _on_net_close 会完成清理。
-func _on_btn_leave_pressed() -> void:
+func _on_leave_requested() -> void:
 	if not _net.is_socket_connected():
 		return
 	if not bool(_state.session.get("entered_map", false)):
@@ -490,7 +381,7 @@ func _on_message_login(_cmd: int, payload: PackedByteArray) -> void:
 		print("[Login] 更新状态: selfId=" + sid)
 	
 	_state.session["selfId"] = sid
-	_state.session["userId"] = _edit_user_id.text.strip_edges()
+	_state.session["userId"] = _ui.console_user_id() if _ui and _ui.has_method("console_user_id") else ""
 	
 	if Config.DEBUG_LOG:
 		print("[Login] 状态已更新, 当前 selfId=" + str(_state.session.get("selfId")) + ", userId=" + str(_state.session.get("userId")))
@@ -1063,13 +954,3 @@ func _get_proto_adapter() -> RefCounted:
 	if Config.DEBUG_LOG:
 		print("[Adapter] ✗ _net 或 get_proto_adapter 方法不存在")
 	return null
-
-func _process(delta: float) -> void:
-	if _ui and _ui.has_method("update_bed_prompt"):
-		_ui.update_bed_prompt()
-	
-	if _ui and _ui.has_method("update_coord_panel"):
-		_ui.update_coord_panel(delta)
-	
-	if _ui and _ui.has_method("draw_minimap"):
-		_ui.draw_minimap()

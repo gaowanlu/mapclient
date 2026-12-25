@@ -87,7 +87,7 @@ func _my_id() -> String:
 		return ""
 	return str(_state.session.get("selfId", ""))
 
-## 读取 session["settings"] (ui_manager 写入); 缺失时用 fallback。
+## 读取 session["settings"] (HudRoot 写入); 缺失时用 fallback。
 func _settings_flag(key: String, fallback: bool) -> bool:
 	if _state == null:
 		return fallback

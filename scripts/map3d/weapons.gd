@@ -200,7 +200,7 @@ func shoot() -> void:
 		var hit_point: Vector3 = hit_result["point"]
 		create_wall_impact(hit_point.x, hit_point.y, hit_point.z)
 
-## 准星后坐力反馈: 委托 ui_manager 的 Tween 动画 (scale 1.9→1, modulate.a 0.35→1, 0.14s)
+## 准星后坐力反馈: 委托 Crosshair 的 Tween 动画 (scale 1.9→1, modulate.a 0.35→1, 0.14s)
 func _kick_crosshair() -> void:
 	if _ui and _ui.has_method("kick_crosshair"):
 		_ui.kick_crosshair()

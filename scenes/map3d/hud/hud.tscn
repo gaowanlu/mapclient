@@ -1,6 +1,6 @@
 [gd_scene format=3 uid="uid://c3ho8dyd4d6jj"]
 
-[ext_resource type="Script" uid="uid://f6y60yemqhft" path="res://scripts/map3d/ui_manager.gd" id="1_ui"]
+[ext_resource type="Script" path="res://scripts/map3d/ui/hud_root.gd" id="1_ui"]
 [ext_resource type="PackedScene" path="res://scenes/map3d/hud/telemetry_bar.tscn" id="2_telemetry"]
 [ext_resource type="PackedScene" uid="uid://dek54rxsmciht" path="res://scenes/map3d/hud/console_panel.tscn" id="3_console"]
 [ext_resource type="PackedScene" uid="uid://c8rc4f1fxt26h" path="res://scenes/map3d/hud/chat_panel.tscn" id="4_chat"]

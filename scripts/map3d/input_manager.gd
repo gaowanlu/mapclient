@@ -25,7 +25,7 @@ const _TOUCH_BUTTONS := {
 	"ViewButton": "view",
 }
 
-## 当前设置 (ui_manager 写入 session["settings"]; 缺失时用默认值)。
+## 当前设置 (HudRoot 写入 session["settings"]; 缺失时用默认值)。
 func _settings() -> Dictionary:
 	if _state == null:
 		return Settings.defaults()

@@ -1,6 +1,8 @@
 [gd_scene format=3 uid="uid://dek54rxsmciht"]
+[ext_resource type="Script" path="res://scripts/map3d/ui/console_panel.gd" id="1_console"]
 
 [node name="ConsolePanel" type="Control" unique_id=2081289016]
+script = ExtResource("1_console")
 layout_mode = 3
 anchors_preset = 15
 anchor_right = 1.0

@@ -1,6 +1,6 @@
 [gd_scene format=3 uid="uid://cyosqk7etkfb4"]
 
-[ext_resource type="Script" uid="uid://bb4t75oh36v6n" path="res://scripts/map3d/minimap_control.gd" id="1_minimap"]
+[ext_resource type="Script" uid="uid://ngikx7854nso" path="res://scripts/map3d/ui/minimap_control.gd" id="1_minimap"]
 
 [node name="Minimap" type="Control" unique_id=1154196264]
 layout_mode = 3

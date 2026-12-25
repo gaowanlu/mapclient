@@ -1,0 +1,363 @@
+class_name HudRoot
+extends Control
+# hud_root.gd — HUD 协调层 (原 ui_manager.gd)。
+#
+# 架构 (MVVM + 信号单向流):
+#   View:   TelemetryBar / ChatPanel / ConsolePanel / AuthorityPanel /
+#           SettingsPanel / HpBar / Killfeed / DamageFlash / BedPrompt /
+#           MinimapControl / DriftMeterControl / Crosshair —— 只渲染,
+#           用户意图只通过信号上行, 不访问 Net/State/PlayerController。
+#   ViewModel: HudViewModel —— UI 访问游戏状态的唯一入口。
+#   协调层: 本类 —— 持有 Net/Settings/PlayerController 引用, 负责
+#           面板开关与层级、鼠标模式、聊天发送、设置持久化与应用、
+#           周期性刷新 (床提示/漂移面板/小地图)。
+#   外部调用: game_main / input_manager 通过本类的公开 API
+#           (log / set_conn / update_* / open_chat ...) 推送数据,
+#           并订阅 connect_requested / login_requested 等信号。
+#
+# 本类不直接操作任何面板内部节点, 只通过面板的公开方法。
+
+signal connect_requested(url: String, user_id: String)
+signal login_requested(user_id: String, password: String)
+signal enter_requested(map_id_text: String)
+signal create_user_requested(user_id: String, password: String)
+signal disconnect_requested
+signal leave_requested
+signal chat_send_requested(text: String)
+
+const Config = preload("res://scripts/map3d/config.gd")
+const Settings = preload("res://scripts/map3d/settings.gd")
+const ProtoCmdScript = preload("res://scripts/proto_res/proto_cmd.gd")
+
+# ---- 依赖 (由 orchestrator 调用 init 注入) ----
+var _net: Node
+var _vm := HudViewModel.new()
+var _player_controller: Node
+
+# ---- 面板 (typed, 由 _ready 绑定) ----
+var _telemetry: TelemetryBar
+var _console: ConsolePanel
+var _chat: ChatPanel
+var _authority: AuthorityPanel
+var _hp_bar: HpBar
+var _killfeed: Killfeed
+var _damage_flash: DamageFlash
+var _bed_prompt: BedPrompt
+var _settings_panel: SettingsPanel
+var _minimap: MinimapControl
+var _crosshair: Crosshair
+
+# ---- 协调状态 ----
+var _console_open := true
+var _authority_open := false
+var _settings_open := false
+var _online_players := 0
+var _settings: Dictionary = {}
+var _chat_lines: Array[Dictionary] = []  # 保留发送者列表以便关闭时复位; 渲染在 ChatPanel
+var _coord_accum := 0.0
+
+# ---- 初始化 (由 orchestrator 调用; 子节点 _ready 已先执行) ----
+func init(net: Node, state: Node) -> void:
+	_net = net
+	_vm.bind(state)
+	if _minimap:
+		_minimap.init(_vm)
+	var drift_meter := _authority.get_node_or_null("VBox/DriftMeter") if _authority else null
+	if drift_meter and drift_meter.has_method("init"):
+		drift_meter.init(_vm)
+	_load_settings()
+	_wire_panels()
+	_sync_settings_to_state()
+
+func set_player_controller(pc: Node) -> void:
+	_player_controller = pc
+
+func _ready() -> void:
+	_bind_panels()
+	if _telemetry:
+		_telemetry.reset()
+	if _console:
+		_console.append_log("等待连接…")
+	_load_settings()
+	set_console(true)
+
+func _bind_panels() -> void:
+	_telemetry = get_node_or_null("TelemetryBar") as TelemetryBar
+	_console = get_node_or_null("ConsolePanel") as ConsolePanel
+	_chat = get_node_or_null("ChatPanel") as ChatPanel
+	_authority = get_node_or_null("AuthorityPanel") as AuthorityPanel
+	_hp_bar = get_node_or_null("HPBar") as HpBar
+	_killfeed = get_node_or_null("Killfeed") as Killfeed
+	_damage_flash = get_node_or_null("DamageFlash") as DamageFlash
+	_bed_prompt = get_node_or_null("BedPrompt") as BedPrompt
+	_settings_panel = get_node_or_null("SettingsPanel") as SettingsPanel
+	_minimap = get_node_or_null("Minimap") as MinimapControl
+	_crosshair = get_node_or_null("Crosshair") as Crosshair
+
+func _wire_panels() -> void:
+	if _telemetry:
+		_telemetry.console_tab_pressed.connect(func() -> void: set_console(not _console_open))
+		_telemetry.authority_tab_pressed.connect(func() -> void: set_authority(not _authority_open))
+		_telemetry.settings_tab_pressed.connect(func() -> void: set_settings(not _settings_open))
+	if _console:
+		_console.close_requested.connect(func() -> void: set_console(false))
+		_console.connect_requested.connect(func(url: String, uid: String) -> void: connect_requested.emit(url, uid))
+		_console.login_requested.connect(func(u: String, p: String) -> void: login_requested.emit(u, p))
+		_console.enter_requested.connect(func(t: String) -> void: enter_requested.emit(t))
+		_console.create_user_requested.connect(func(u: String, p: String) -> void: create_user_requested.emit(u, p))
+		_console.disconnect_requested.connect(func() -> void: disconnect_requested.emit())
+		_console.leave_requested.connect(func() -> void: leave_requested.emit())
+	if _chat:
+		_chat.send_requested.connect(_on_chat_send_requested)
+	if _authority:
+		_authority.close_requested.connect(func() -> void: set_authority(false))
+		_authority.others_toggled.connect(func(open: bool) -> void: _vm.set_session_value("othersOpen", open))
+	if _settings_panel:
+		_settings_panel.close_requested.connect(func() -> void: set_settings(false))
+		_settings_panel.settings_changed.connect(_on_settings_changed)
+		_settings_panel.reset_requested.connect(_on_settings_reset)
+
+func _process(delta: float) -> void:
+	if not _vm.is_bound():
+		return
+	update_bed_prompt()
+	update_coord_panel(delta)
+	draw_minimap()
+
+# ---- 面板开关 / 层级 / 鼠标模式 ----
+func is_game_input_active() -> bool:
+	if not _vm.is_bound() or not _vm.entered_map():
+		return false
+	if _vm.chat_open():
+		return false
+	return not (_console_open or _authority_open or _settings_open)
+
+func _sync_mouse_mode() -> void:
+	if DisplayServer.is_touchscreen_available():
+		return
+	Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED if is_game_input_active() else Input.MOUSE_MODE_VISIBLE)
+
+func set_console(open: bool) -> void:
+	_console_open = open
+	if _console:
+		_console.visible = open
+		if open:
+			_console.move_to_front()
+			_console.z_index = 100
+	if _telemetry:
+		_telemetry.set_console_open(open)
+	_sync_mouse_mode()
+
+func set_authority(open: bool) -> void:
+	_authority_open = open
+	if _authority:
+		_authority.visible = open
+		if open:
+			_authority.move_to_front()
+			_authority.z_index = 100
+	if _telemetry:
+		_telemetry.set_authority_open(open)
+	_sync_mouse_mode()
+
+func set_settings(open: bool) -> void:
+	_settings_open = open
+	if _settings_panel:
+		_settings_panel.visible = open
+		if open:
+			_settings_panel.move_to_front()
+			_settings_panel.z_index = 100
+			_refresh_settings()
+	if _telemetry:
+		_telemetry.set_settings_open(open)
+	_sync_mouse_mode()
+
+func is_settings_open() -> bool:
+	return _settings_open
+
+## 透传 ConsolePanel 当前表单 userId (登录响应回填 state["userId"] 用)。
+func console_user_id() -> String:
+	return _console.user_id() if _console else ""
+
+# ---- 日志 / 连接 / 遥测 ----
+func log(msg: String) -> void:
+	if _console:
+		_console.append_log(msg)
+
+func set_conn(state: String) -> void:
+	if not _telemetry:
+		return
+	match state:
+		"online":
+			_telemetry.set_connection(TelemetryBar.ConnState.ONLINE)
+		"connecting":
+			_telemetry.set_connection(TelemetryBar.ConnState.CONNECTING)
+		"error":
+			_telemetry.set_connection(TelemetryBar.ConnState.ERROR)
+		_:
+			_telemetry.set_connection(TelemetryBar.ConnState.OFFLINE)
+
+func mark_seq() -> void:
+	if _telemetry:
+		_telemetry.set_sequence(_vm.last_sequence())
+
+func update_online(n: int) -> void:
+	_online_players = n
+	if _telemetry:
+		_telemetry.set_online(n)
+	update_hp_ui()
+
+func update_user(id: String) -> void:
+	if _telemetry:
+		_telemetry.set_user(id)
+
+func update_map(index: int) -> void:
+	if _telemetry:
+		_telemetry.set_map(index)
+
+func update_rtt(ms: int) -> void:
+	if _telemetry:
+		_telemetry.set_rtt(ms)
+
+func reset_telemetry() -> void:
+	if _telemetry:
+		_telemetry.reset()
+	_vm.set_session_value("myHp", 200)
+	_vm.set_session_value("myMaxHp", 200)
+	_vm.set_session_value("kills", 0)
+	_vm.set_session_value("deaths", 0)
+	update_hp_ui()
+
+# ---- 聊天 ----
+func add_chat_line(sender_id: String, text: String) -> void:
+	if _chat:
+		_chat.add_line(sender_id, text, sender_id == _vm.self_id())
+
+func open_chat() -> void:
+	if not _vm.is_bound() or _vm.chat_open() or not _vm.is_logged_in():
+		return
+	_vm.set_chat_open(true)
+	if _chat:
+		_chat.set_input_open(true)
+	_sync_mouse_mode()
+
+func close_chat() -> void:
+	if not _vm.chat_open():
+		return
+	_vm.set_chat_open(false)
+	if _chat:
+		_chat.set_input_open(false)
+	_sync_mouse_mode()
+
+func send_chat() -> void:
+	# 保留给旧调用方; 实际发送走 ChatPanel.send_requested 信号。
+	pass
+
+func _on_chat_send_requested(text: String) -> void:
+	if not _net:
+		return
+	_net.send("ProtoCSReqMap3DChat", {"msg": text.substr(0, Config.CHAT_MAX_LEN)}, ProtoCmdScript.ProtoCmd.CS_REQ_MAP3D_CHAT)
+	chat_send_requested.emit(text)
+	close_chat()
+
+# ---- 战斗 / 提示 ----
+func killfeed(text: String) -> void:
+	if _killfeed:
+		_killfeed.push(text)
+
+func update_hp_ui() -> void:
+	if _hp_bar:
+		_hp_bar.render(_vm.hp(), _vm.max_hp(), _vm.kills(), _vm.deaths(), _online_players)
+
+func flash_damage() -> void:
+	if _damage_flash:
+		_damage_flash.flash()
+
+func kick_crosshair() -> void:
+	if _crosshair:
+		_crosshair.kick()
+
+func update_sleep_ui(sleeping: bool) -> void:
+	if _bed_prompt:
+		_bed_prompt.set_prompt("睡觉中 · 按 E 起床" if sleeping else "按 E 上床睡觉")
+
+func update_bed_prompt() -> void:
+	if not _vm.is_bound() or not _vm.is_logged_in():
+		return
+	if bool(_vm.session_value("selfSleeping", false)):
+		if _bed_prompt:
+			_bed_prompt.set_prompt("睡觉中 · 按 E 起床")
+		return
+	if _bed_prompt:
+		_bed_prompt.set_prompt("按 E 上床睡觉" if _vm.near_empty_bed() else "")
+
+# ---- 漂移面板 / 小地图 ----
+func update_coord_panel(dt: float) -> void:
+	if not _vm.is_bound():
+		return
+	_coord_accum += dt
+	if _coord_accum < 0.1:
+		return
+	_coord_accum = 0.0
+	if not _vm.is_logged_in():
+		if _authority:
+			_authority.render({"drift": 0.0, "drift_good": true, "self_id": "", "local_pos": Vector3.ZERO, "server_pos": Vector3.ZERO, "others": []})
+		return
+	var drift := _vm.last_drift()
+	_vm.set_session_value("driftGood", drift < Config.DRIFT_GOOD_THRESHOLD)
+	var drift_buf: Array = _vm.store_value("driftBuf", [])
+	drift_buf.append(drift)
+	while drift_buf.size() > 40:
+		drift_buf.remove_at(0)
+	var others: Array = []
+	for pid in _vm.players().keys():
+		if pid != _vm.self_id():
+			others.append({"id": pid, "target_pos": _vm.players()[pid].get("target_pos", Vector3.ZERO)})
+	if _authority:
+		_authority.render({
+			"drift": drift,
+			"drift_good": _vm.drift_good(),
+			"self_id": _vm.self_id(),
+			"local_pos": _vm.local_position(),
+			"server_pos": _vm.server_position(),
+			"others": others,
+		})
+
+func draw_minimap() -> void:
+	if _minimap:
+		_minimap.queue_redraw()
+
+# ---- 设置 (协调层负责持久化与应用, 面板只负责表单) ----
+func _load_settings() -> void:
+	_settings = Settings.load_settings()
+	_sync_settings_to_state()
+
+func _sync_settings_to_state() -> void:
+	if _vm.is_bound():
+		_vm.set_session_value("settings", _settings)
+
+func _persist_settings() -> void:
+	_sync_settings_to_state()
+	Settings.save_settings(_settings)
+
+func _on_settings_changed(new_settings: Dictionary) -> void:
+	_settings = new_settings
+	_persist_settings()
+	if _player_controller and _player_controller.has_method("set_view_mode"):
+		_player_controller.set_view_mode(int(_settings.get(Settings.KEY_VIEW_MODE, 0)))
+
+func _on_settings_reset() -> void:
+	_settings = Settings.defaults()
+	_persist_settings()
+	if _player_controller and _player_controller.has_method("set_view_mode"):
+		_player_controller.set_view_mode(int(_settings.get(Settings.KEY_VIEW_MODE, 0)))
+	if _settings_panel:
+		_settings_panel.show_settings(_settings)
+
+func _refresh_settings() -> void:
+	if _player_controller and _player_controller.has_method("get_view_mode"):
+		var mode := int(_player_controller.get_view_mode())
+		if int(_settings.get(Settings.KEY_VIEW_MODE, 0)) != mode:
+			_settings[Settings.KEY_VIEW_MODE] = mode
+			_sync_settings_to_state()
+	if _settings_panel:
+		_settings_panel.show_settings(_settings)

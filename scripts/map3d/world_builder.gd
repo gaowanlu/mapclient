@@ -292,7 +292,7 @@ func _color_from_hex(hex: int) -> Color:
 	var b := float(v & 0xFF) / 255.0
 	return Color(r, g, b, 1.0)
 
-## 日志: 通过 ui_manager 转发到控制台。
+## 日志: 通过 HudRoot 转发到控制台。
 func _log(text: String) -> void:
 	if _ui and _ui.has_method("log"):
 		_ui.call("log", text)
