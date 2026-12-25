@@ -65,9 +65,88 @@ static func _make_mat(color: Color, roughness := 0.8, metallic := 0.0) -> Standa
 # 公共 API
 # ---------------------------------------------------------------------------
 
+const SKINNED_MODEL_PATH := "res://assets/characters/soldier_skinned.glb"
+
 ## 创建完整角色模型。返回 {group, rig, mesh, label}。
-## group: 根节点 (位置/朝向由控制器驱动); rig: 关节引用字典 (动画驱动)。
+## 优先加载真骨骼蒙皮模型 (Blender 导出, Skeleton3D + AnimationPlayer);
+## 加载失败时回退到下方程序化关节 rig。
 static func build(is_self: bool, pid: String) -> Dictionary:
+	if ResourceLoader.exists(SKINNED_MODEL_PATH):
+		var skinned := _build_skinned(is_self, pid)
+		if not skinned.is_empty():
+			return skinned
+	return _build_primitive(is_self, pid)
+
+## 蒙皮模型: 实例化 GLB, 驱动 AnimationPlayer 剪辑, 枪挂在右手骨骼上。
+static func _build_skinned(is_self: bool, pid: String) -> Dictionary:
+	var res: Resource = load(SKINNED_MODEL_PATH)
+	if not (res is PackedScene):
+		push_warning("[skeletal_avatar] 蒙皮模型不是 PackedScene: " + SKINNED_MODEL_PATH)
+		return {}
+	var instance: Node = (res as PackedScene).instantiate()
+	instance.name = "Player_" + pid
+
+	var found := {"player": null, "skeleton": null}
+	_find_skinned_parts(instance, found)
+	var player: AnimationPlayer = found["player"]
+	var skeleton: Skeleton3D = found["skeleton"]
+	if player == null:
+		push_warning("[skeletal_avatar] 蒙皮模型缺少 AnimationPlayer")
+		return {}
+
+	# 循环剪辑 (glTF 导出不带 loop 标记, 在运行时补上)
+	for anim_name in ["Idle", "Walk", "Run", "Jump"]:
+		if player.has_animation(anim_name):
+			player.get_animation(anim_name).loop_mode = Animation.LOOP_LINEAR
+
+	# 队伍色: 远程玩家把臂章染蓝 (本地保持绿色)
+	if not is_self:
+		_tint_team_patch(instance, Color(0.15, 0.45, 0.9))
+
+	# 枪: BoneAttachment3D 挂在右手骨骼, 跟随蒙皮动画
+	if skeleton != null and skeleton.find_bone("r_hand") >= 0:
+		var attach := BoneAttachment3D.new()
+		attach.bone_name = "r_hand"
+		skeleton.add_child(attach)
+		attach.add_child(_build_gun())
+	else:
+		push_warning("[skeletal_avatar] 未找到 r_hand 骨骼, 枪未挂载")
+
+	var label := Label3D.new()
+	label.text = pid
+	label.font_size = 32
+	label.pixel_size = 0.005
+	label.position = Vector3(0, 2.35, 0)
+	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	label.no_depth_test = true
+	label.fixed_size = false
+	instance.add_child(label)
+
+	if is_self:
+		instance.visible = false
+	player.play("Idle")
+	return {"group": instance, "rig": {"skinned": true, "player": player, "clip": "Idle"},
+			"mesh": null, "label": label}
+
+static func _find_skinned_parts(node: Node, found: Dictionary) -> void:
+	if found["player"] == null and node is AnimationPlayer:
+		found["player"] = node
+	if found["skeleton"] == null and node is Skeleton3D:
+		found["skeleton"] = node
+	for child in node.get_children():
+		_find_skinned_parts(child, found)
+
+static func _tint_team_patch(node: Node, color: Color) -> void:
+	if node is MeshInstance3D and node.name.contains("TeamPatch"):
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = color
+		mat.roughness = 0.6
+		(node as MeshInstance3D).material_override = mat
+	for child in node.get_children():
+		_tint_team_patch(child, color)
+
+## 程序化关节 rig (回退路径, 旧实现)。
+static func _build_primitive(is_self: bool, pid: String) -> Dictionary:
 	var root := Node3D.new()
 	root.name = "Player_" + pid
 
@@ -163,6 +242,9 @@ static func build(is_self: bool, pid: String) -> Dictionary:
 ##   time: 累计时间 (秒, 用于周期动画)
 ##   delta: 帧时长 (秒)
 static func animate(rig: Dictionary, state: Dictionary, delta: float) -> void:
+	if bool(rig.get("skinned", false)):
+		_animate_skinned(rig, state)
+		return
 	var speed: float = clampf(float(state.get("speed_norm", 0.0)), 0.0, 1.0)
 	var on_ground: bool = bool(state.get("on_ground", true))
 	var vel_y: float = float(state.get("vel_y", 0.0))
@@ -249,6 +331,27 @@ static func animate(rig: Dictionary, state: Dictionary, delta: float) -> void:
 		node.rotation.z = Motion.smooth(node.rotation.z, float(t["rz"]), rate, delta)
 		if key == "pelvis":
 			node.position.y = PELVIS_Y + float(t["pos_y"])
+
+## 蒙皮动画驱动: 按速度/着地选剪辑, 交叉淡入淡出; 走/跑按速度缩放播放速率。
+static func _animate_skinned(rig: Dictionary, state: Dictionary) -> void:
+	var player: AnimationPlayer = rig.get("player")
+	if player == null:
+		return
+	var speed: float = clampf(float(state.get("speed_norm", 0.0)), 0.0, 1.0)
+	var on_ground: bool = bool(state.get("on_ground", true))
+	var clip := "Idle"
+	if not on_ground:
+		clip = "Jump"
+	elif speed >= 0.5:
+		clip = "Run"
+	elif speed > 0.02:
+		clip = "Walk"
+	if not player.has_animation(clip):
+		return
+	if rig.get("clip", "") != clip:
+		player.play(clip, 0.15, 1.0, false)
+		rig["clip"] = clip
+	player.speed_scale = 0.6 + 0.8 * speed if clip in ["Walk", "Run"] else 1.0
 
 # ---------------------------------------------------------------------------
 # 材质

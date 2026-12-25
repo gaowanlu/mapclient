@@ -13,7 +13,7 @@
 - **网络同步**：20 Hz 固定步确定性预测（与服务器 `Map3DPhysicsLogic` 对齐）+ 回滚校正；
   远端玩家走服务器时间轴快照插值（120 ms 延迟缓冲），漂移仪表显示预测误差
 - **视角**：第一 / 第三人称切换（`V` 键或触屏 VIEW 按钮），第三人称轨道跟随相机
-- **角色**：骨骼关节 rig + 程序化走 / 跑 / 跳 / 待机动画；视角与角色均加载 AK-47 GLB 模型
+- **角色**：真骨骼蒙皮模型 `assets/characters/soldier_skinned.glb`（Blender 导出，21 根骨骼 + Idle/Walk/Run/Jump 剪辑，`AnimationPlayer` 驱动；由 `tools/build_soldier_skinned.py` 生成）；加载失败时回退程序化关节 rig；视角与角色均加载 AK-47 GLB 模型
 - **场景**：程序化物理天空、双层 MultiMesh 草地、世界空间投影的红砖墙着色器
 - **HUD**：控制台、遥测（用户 / 地图 / SEQ / 在线人数 / RTT）、聊天、HP 与击杀统计、击杀播报、
   小地图、漂移仪表、设置（含操作帮助）、触控按钮、伤害闪屏、床位提示等
@@ -92,7 +92,8 @@ scripts/map3d/             3D 客户端逻辑
   shaders/                 grass_blade / grass_ground / brick_wall 着色器
 scripts/globals/           ProtoLog：协议收发调试日志（全局类）
 scripts/proto_res/         由 .proto 生成的 GDScript，请勿手改
-assets/                    模型资源：weapons/ak47.glb 等（characters/soldier.glb 目前未被引用）
+assets/                    模型资源：weapons/ak47.glb、characters/soldier_skinned.glb（蒙皮角色）；
+                            characters/soldier.glb 为旧无权重导出，未被引用
 scripts/test_decode_debug.gd  一次性的协议解码调试脚本（SceneTree），不属于主流程
 docs/                      设计与调试文档（agent_debugging.md、骨骼动画 / 角色品质方案等）
 export_presets.cfg         macOS 导出预设
