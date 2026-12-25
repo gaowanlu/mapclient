@@ -13,6 +13,8 @@ var _proto: RefCounted
 ## 上一次轮询到的连接状态 (用于在跳变时触发一次 on_open/on_close 回调)。
 var _connected := false
 
+var _manual_close_pending := false ## 手动断开已请求但尚未进入 CLOSED (连接中/已连接时触发 close 回调)
+
 var _msg_handlers := {}      # cmd -> Callable
 var _open_cbs: Array = []
 var _close_cbs: Array = []
@@ -62,6 +64,15 @@ func is_socket_connected() -> bool:
 	var ws := _socket()
 	return ws != null and ws.get_ready_state() == WebSocketPeer.STATE_OPEN
 
+## 是否处于连接生命周期中 (连接中/已连接/关闭中)。手动断开与重复连接守卫用此判断,
+## 仅用 is_socket_connected() 会把"连接中"误判为可重连, 覆盖尚未建立的 socket。
+func is_socket_active() -> bool:
+	var ws := _socket()
+	if ws == null:
+		return false
+	var state := ws.get_ready_state()
+	return state == WebSocketPeer.STATE_CONNECTING or state == WebSocketPeer.STATE_OPEN or state == WebSocketPeer.STATE_CLOSING
+
 ## 发起连接。url 形如 "wss://host:port"。
 ## 连接是异步的: 这里只发起握手, 实际状态在 _poll() 中检测并触发 on_open/on_close。
 ## 注意: 不能命名为 connect(), 那会与原生 Object.connect(StringName, Callable, int) 冲突。
@@ -79,14 +90,17 @@ func open(url: String) -> void:
 		_dispatch_error("connect_to_url failed: %d" % err)
 		return
 	_state.conn = ws
+	_manual_close_pending = false
 	if Config.DEBUG_LOG:
 		print("[Net] connect_to_url 调用成功, 等待 _poll 检测连接状态")
 
 ## 主动断开连接。之后 WebSocket 进入 CLOSED 状态。
 func close() -> void:
 	var ws := _socket()
-	if ws != null:
-		ws.close()
+	if ws == null or ws.get_ready_state() == WebSocketPeer.STATE_CLOSED:
+		return
+	_manual_close_pending = true
+	ws.close()
 
 ## 发送一条协议消息。type_name 为消息类型名 (如 "ProtoCSReqLogin"), obj 为字段字典, cmd 为协议号。
 ## 未连接或连接状态非 OPEN 时直接返回。
@@ -133,8 +147,11 @@ func _poll() -> void:
 		WebSocketPeer.STATE_CLOSING:
 			pass
 		WebSocketPeer.STATE_CLOSED:
-			if _connected:
+			# _connected 只在 OPEN 后置位; 手动断开发生在连接中时靠 _manual_close_pending
+			# 触发一次 on_close, 否则上层不会收到"已断开"通知而残留 connecting 状态。
+			if _connected or _manual_close_pending:
 				_connected = false
+				_manual_close_pending = false
 				var code := ws.get_close_code()
 				var reason := ws.get_close_reason()
 				if Config.DEBUG_LOG:

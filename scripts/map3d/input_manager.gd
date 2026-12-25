@@ -2,6 +2,7 @@ extends Node
 # input_manager.gd — 键盘/鼠标/触控输入
 
 const Config = preload("res://scripts/map3d/config.gd")
+const Settings = preload("res://scripts/map3d/settings.gd")
 
 var _state: Node
 var _net: Node
@@ -24,8 +25,12 @@ const _TOUCH_BUTTONS := {
 	"ViewButton": "view",
 }
 
-const MOUSE_SENS := 0.0022
-const LOOK_TOUCH_SENS := 0.0045
+## 当前设置 (ui_manager 写入 session["settings"]; 缺失时用默认值)。
+func _settings() -> Dictionary:
+	if _state == null:
+		return Settings.defaults()
+	var s: Variant = _state.session.get("settings", null)
+	return s if s is Dictionary else Settings.defaults()
 
 func init(state: Node, net: Node, weapons: Node, player_controller: Node, ui: Node) -> void:
 	_state = state
@@ -54,9 +59,12 @@ func _can_capture_mouse() -> bool:
 func _apply_mouse_look(relative: Vector2) -> void:
 	if _state == null:
 		return
-	_state.session["yaw"] = float(_state.session.get("yaw", 0.0)) - relative.x * MOUSE_SENS
+	var s := _settings()
+	var sens: float = Config.MOUSE_SENS * float(s.get(Settings.KEY_MOUSE_SENS, 1.0))
+	var pitch_dir := 1.0 if bool(s.get(Settings.KEY_INVERT_Y, false)) else -1.0
+	_state.session["yaw"] = float(_state.session.get("yaw", 0.0)) - relative.x * sens
 	_state.session["pitch"] = clamp(
-		float(_state.session.get("pitch", 0.0)) - relative.y * MOUSE_SENS,
+		float(_state.session.get("pitch", 0.0)) + pitch_dir * relative.y * sens,
 		-PI / 2 + 0.05,
 		PI / 2 - 0.05
 	)
@@ -96,7 +104,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey:
 		if event.pressed and not event.echo:
 			if event.keycode == KEY_ESCAPE:
-				if _state and _state.session.get("chatOpen", false):
+				if _ui and _ui.has_method("is_settings_open") and _ui.is_settings_open():
+					_ui.set_settings(false)
+				elif _state and _state.session.get("chatOpen", false):
 					if _ui and _ui.has_method("close_chat"):
 						_ui.close_chat()
 				elif Input.get_mouse_mode() == Input.MOUSE_MODE_CAPTURED:
@@ -222,9 +232,10 @@ func _handle_touch_move(touches: Array) -> void:
 				if _look_touch_id != -1:
 					var last: Vector2 = _state.store.get("lookLast", Vector2.ZERO)
 					var delta := pos - last
-					var sensitivity: float = LOOK_TOUCH_SENS
+					var sensitivity: float = Config.LOOK_TOUCH_SENS * float(_settings().get(Settings.KEY_TOUCH_SENS, 1.0))
+					var pitch_dir := 1.0 if bool(_settings().get(Settings.KEY_INVERT_Y, false)) else -1.0
 					_state.session["yaw"] -= delta.x * sensitivity
-					_state.session["pitch"] -= delta.y * sensitivity
+					_state.session["pitch"] += pitch_dir * delta.y * sensitivity
 					_state.session["pitch"] = clamp(_state.session["pitch"], -PI/2 + 0.05, PI/2 - 0.05)
 					_state.store["lookLast"] = pos
 

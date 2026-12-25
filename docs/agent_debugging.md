@@ -52,7 +52,7 @@ var OX := (float(win.size.x) - 1280.0 * S) / 2.0   # 实测 (1852-1518.2)/2 = 16
 
 ### 2.3 登录
 
-- 字段：`FeditUserId` / `FeditPassword` / `FeditVersion`（默认 `1.0.0`）。
+- 字段：`FeditUserId` / `FeditPassword`。客户端版本不可编辑，由 `config.gd` 的 `CLIENT_VERSION` 定版（控制台 `VersionValue` 只读显示）。
 - 点 `Actions/BtnLogin`（canvas 中心约 (169, 341)）。
 - 成功标志：日志出现 `✓ 登录成功, sessionId=<sid>`；`State.session["selfId"]` 被写入 sid。
 - 失败标志：`✗ 登录失败: ...`（输入不完整 / ret != 0 / sessionId 为空）。

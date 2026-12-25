@@ -96,6 +96,16 @@ func build_map_from_server(data: Dictionary) -> void:
 	var log_text := "地图配置已下发: %s 盒数=%d 床数=%d (地面Y=%.1f)" % [map_name, boxes.size(), beds.size(), ground_y]
 	_log(log_text)
 
+## 离开地图/断开连接时清空已构建的地图 (网格/碰撞盒/床), 与 build_map_from_server 的清理部分一致。
+func clear_map() -> void:
+	_clear_map_meshes()
+	_store_obstacles().clear()
+	_store_obstacle_meshes().clear()
+	clear_beds()
+	if _state:
+		_state.session["mapName"] = ""
+		_state.session["mapSize"] = Vector3.ZERO
+
 func clear_beds() -> void:
 	var beds_store = _store_beds()
 	for key in beds_store.keys():

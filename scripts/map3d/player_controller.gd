@@ -12,6 +12,7 @@ extends Node
 #   3. 远端玩家: 服务器时间轴快照缓冲 + 固定延迟插值 (防过冲 Hermite + 有限速度外推)。
 
 const Config = preload("res://scripts/map3d/config.gd")
+const Settings = preload("res://scripts/map3d/settings.gd")
 const ProtoCmdScript = preload("res://scripts/proto_res/proto_cmd.gd")
 const Motion = preload("res://scripts/map3d/motion.gd")
 const SkeletalAvatar = preload("res://scripts/map3d/skeletal_avatar.gd")
@@ -85,6 +86,19 @@ func _my_id() -> String:
 	if _state == null:
 		return ""
 	return str(_state.session.get("selfId", ""))
+
+## 读取 session["settings"] (ui_manager 写入); 缺失时用 fallback。
+func _settings_flag(key: String, fallback: bool) -> bool:
+	if _state == null:
+		return fallback
+	var s: Variant = _state.session.get("settings", null)
+	return bool(s.get(key, fallback)) if s is Dictionary else fallback
+
+func _settings_float(key: String, fallback: float) -> float:
+	if _state == null:
+		return fallback
+	var s: Variant = _state.session.get("settings", null)
+	return float(s.get(key, fallback)) if s is Dictionary else fallback
 
 func _ground_y() -> float:
 	if _state:
@@ -452,6 +466,22 @@ func prepare_enter_map() -> void:
 	_server_clock_valid = false
 	_render_server_time_valid = false
 	_render_server_time = 0.0
+
+## 离开地图/断开连接时重置: 停预测, 清远端快照/动画缓冲, 恢复第一人称视模型可见性。
+## 角色网格本体由 game_main 清理 store.players 时 queue_free, 本函数只复位预测与缓冲状态。
+func exit_map() -> void:
+	prepare_enter_map()
+	_remote_buffers.clear()
+	_remote_anim.clear()
+	_last_drift = 0.0
+	_cam_pos_set = false
+	if _state:
+		_state.session["lastDrift"] = 0.0
+		_state.session["driftGood"] = true
+	if _scene_builder and _scene_builder.has_method("get_view_model"):
+		var view_model = _scene_builder.get_view_model()
+		if view_model:
+			view_model.visible = true
 
 ## 收到 INIT_DATA: 重置预测基线 (lastSeq 归零, 等待服务器从此 seq 继续确认)。
 func reset_prediction(pos: Vector3) -> void:
@@ -849,7 +879,7 @@ func _update_camera(delta: float) -> void:
 
 	# ---- 第一人称眼位 (含晃动/落地冲击) ----
 	var eye := Vector3(store_local_pos.x, store_local_pos.y + Config.EYE_HEIGHT, store_local_pos.z)
-	if h_speed > 0.01:
+	if h_speed > 0.01 and _settings_flag(Settings.KEY_HEADBOB, true):
 		var bob := Vector3.RIGHT * cos(_bob_phase) * Config.HEADBOB_AMP * (h_speed / Config.MOVE_SPEED)
 		bob.y = abs(sin(_bob_phase)) * Config.HEADBOB_AMP * 0.5 * (h_speed / Config.MOVE_SPEED)
 		eye += bob
@@ -884,11 +914,14 @@ func _update_camera(delta: float) -> void:
 		yaw,
 		lerpf(_cam_roll, tpp_rot.z, blend))
 
-	# 速度 FOV: 首帧读取相机当前 FOV 作为基准, 之后随速度平滑增减
-	if not _fov_base_set:
-		_fov_base = camera.fov
+	# 速度 FOV: 基础 FOV 取自设置 (变更时立即以新基准重算), 之后随速度平滑增减
+	var desired_fov: float = _settings_float(Settings.KEY_FOV, camera.fov if not _fov_base_set else _fov_base)
+	if not _fov_base_set or absf(desired_fov - _fov_base) > 0.01:
+		_fov_base = desired_fov
 		_fov_base_set = true
-	var target_fov := _fov_base + Config.SPEED_FOV * (h_speed / Config.MOVE_SPEED)
+		_fov_extra = 0.0
+	var boost: float = Config.SPEED_FOV if _settings_flag(Settings.KEY_SPEED_FOV, true) else 0.0
+	var target_fov := _fov_base + boost * (h_speed / Config.MOVE_SPEED)
 	_fov_extra = Motion.smooth(_fov_extra, target_fov - _fov_base, Config.CAM_ROT_SMOOTH, delta)
 	camera.fov = _fov_base + _fov_extra
 

@@ -24,11 +24,16 @@ var _btn_connect: Button
 var _btn_login: Button
 var _btn_enter: Button
 var _btn_create_user: Button
+var _btn_disconnect: Button
+var _btn_leave: Button
+var _disconnecting := false ## 手动断开已发起, 等待 on_close 清理 (防重复点击)
+var _leave_pending := false ## LEAVE_REQ 已发出, 等待 LEAVE_RES 确认后才本地清理
+var _disconnect_after_leave := false ## 在地图内断开: 先发 LEAVE_REQ, 确认/超时后关连接
 
 var _edit_url: LineEdit
 var _edit_user_id: LineEdit
 var _edit_password: LineEdit
-var _edit_version: LineEdit
+var _version_label: Label ## 只读: 客户端版本由 Config.CLIENT_VERSION 定版, 不可编辑
 var _edit_map_id: LineEdit
 
 var _rtt_timer: Timer
@@ -61,6 +66,8 @@ func _ready() -> void:
 	_player_controller.name = "PlayerController"
 	add_child(_player_controller)
 	_player_controller.init(self, _state, _net, _scene_builder, _ui, _world_builder)
+	if _ui and _ui.has_method("set_player_controller"):
+		_ui.set_player_controller(_player_controller)
 
 	_weapons = WeaponsScript.new()
 	_weapons.name = "Weapons"
@@ -110,6 +117,8 @@ func _cache_console_nodes() -> void:
 		_btn_login = actions.get_node_or_null("BtnLogin")
 		_btn_enter = actions.get_node_or_null("BtnEnter")
 		_btn_create_user = actions.get_node_or_null("BtnCreateUser")
+		_btn_disconnect = actions.get_node_or_null("BtnDisconnect")
+		_btn_leave = actions.get_node_or_null("BtnLeave")
 		if Config.DEBUG_LOG:
 			print("[Console] ✓ 按钮节点缓存完成: connect=" + str(_btn_connect != null) + ", login=" + str(_btn_login != null) + ", enter=" + str(_btn_enter != null) + ", createUser=" + str(_btn_create_user != null))
 	else:
@@ -130,7 +139,9 @@ func _cache_console_nodes() -> void:
 
 	var field_version := vbox.get_node_or_null("FieldVersion")
 	if field_version:
-		_edit_version = field_version.get_node_or_null("FeditVersion")
+		_version_label = field_version.get_node_or_null("VersionValue")
+		if _version_label:
+			_version_label.text = Config.CLIENT_VERSION
 
 	var field_map_id := vbox.get_node_or_null("FieldMapId")
 	if field_map_id:
@@ -157,6 +168,16 @@ func _wire_console_buttons() -> void:
 		if Config.DEBUG_LOG:
 			print("[Console] ✓ 已连接按钮: 注册账号")
 
+	if _btn_disconnect:
+		_btn_disconnect.pressed.connect(_on_btn_disconnect_pressed)
+		if Config.DEBUG_LOG:
+			print("[Console] ✓ 已连接按钮: 断开连接")
+
+	if _btn_leave:
+		_btn_leave.pressed.connect(_on_btn_leave_pressed)
+		if Config.DEBUG_LOG:
+			print("[Console] ✓ 已连接按钮: 离开3D地图")
+
 func _register_message_handlers() -> void:
 	_net.on_message(ProtoCmdScript.ProtoCmd.CS_RES_LOGIN, _on_message_login)
 	_net.on_message(ProtoCmdScript.ProtoCmd.CS_RES_CREATE_USER, _on_message_create_user)
@@ -165,6 +186,7 @@ func _register_message_handlers() -> void:
 	_net.on_message(ProtoCmdScript.ProtoCmd.CS_MAP3D_NOTIFY_INIT_DATA, _on_message_init_data)
 	_net.on_message(ProtoCmdScript.ProtoCmd.CS_MAP3D_NOTIFY_STATE_DATA, _on_message_state_data)
 	_net.on_message(ProtoCmdScript.ProtoCmd.CS_MAP3D_ENTER_RES, _on_message_enter_res)
+	_net.on_message(ProtoCmdScript.ProtoCmd.CS_MAP3D_LEAVE_RES, _on_message_leave_res)
 	_net.on_message(ProtoCmdScript.ProtoCmd.CS_MAP3D_NOTIFY_MAP_DATA, _on_message_map_data)
 	_net.on_message(ProtoCmdScript.ProtoCmd.CS_MAP3D_NOTIFY_SLEEP, _on_message_sleep)
 	_net.on_message(ProtoCmdScript.ProtoCmd.CS_RES_MAP3D_SHOOT, _on_message_shoot)
@@ -186,6 +208,12 @@ func _on_net_open() -> void:
 		_ui.set_conn("online")
 
 func _on_net_close(code: int, reason: String) -> void:
+	_disconnecting = false
+	_leave_pending = false
+	_disconnect_after_leave = false
+	# 任意断开 (手动/服务器/异常) 都清地图与登录态: 换账号重新登录必须从干净状态起步。
+	# 若当前已手动清理过, _exit_map_locally 幂等, 重复调用无副作用。
+	_exit_map_locally(false)
 	if _ui:
 		_ui.log("✗ WS 断开 [%d] %s" % [code, reason])
 		_ui.set_conn("offline")
@@ -204,8 +232,9 @@ func _on_net_sent() -> void:
 		_ui.mark_seq()
 
 func _on_btn_connect_pressed() -> void:
-	if _net.is_socket_connected():
+	if _net.is_socket_active():
 		return
+	_disconnecting = false
 
 	if _edit_user_id:
 		_ui.update_user(_edit_user_id.text.strip_edges())
@@ -223,7 +252,7 @@ func _on_btn_connect_pressed() -> void:
 func _on_btn_login_pressed() -> void:
 	if not _net.is_socket_connected():
 		return
-	if not _edit_user_id or not _edit_password or not _edit_version:
+	if not _edit_user_id or not _edit_password:
 		_ui.log("✗ 登录失败: 输入不完整")
 		return
 
@@ -231,17 +260,14 @@ func _on_btn_login_pressed() -> void:
 	if user_id.is_empty():
 		_ui.log("✗ 登录失败: 用户名不可为空")
 		return
-	var version := _edit_version.text.strip_edges()
-	if version.is_empty():
-		_ui.log("✗ 登录失败: 版本不可为空")
-		return
 
 	_ui.update_user(user_id)
 
+	# 版本由发行定版 (Config.CLIENT_VERSION), 不取任何用户输入。
 	var msg := {
 		"userId": user_id,
 		"password": _edit_password.text,
-		"version": version,
+		"version": Config.CLIENT_VERSION,
 	}
 	_net.send("ProtoCSReqLogin", msg, ProtoCmdScript.ProtoCmd.CS_REQ_LOGIN)
 
@@ -311,6 +337,118 @@ func _on_btn_create_user_pressed() -> void:
 	}
 	_net.send("ProtoCSReqCreateUser", msg, ProtoCmdScript.ProtoCmd.CS_REQ_CREATE_USER)
 
+## 手动断开连接: 允许改 userId/password 换账号重新登录。
+## 在地图内时先发 LEAVE_REQ (best-effort), 等确认或 1.5s 超时后再关连接,
+## 避免直接断开时服务器仍认为玩家在图内; 不在地图内直接关连接。
+## 本地状态清理统一交给 _on_net_close (close 后 _poll 触发一次), 保证单点清理。
+func _on_btn_disconnect_pressed() -> void:
+	if _disconnecting or not _net.is_socket_active():
+		return
+	_disconnecting = true
+	if _ui:
+		_ui.log("正在断开连接…")
+	if bool(_state.session.get("entered_map", false)):
+		_disconnect_after_leave = true
+		_request_leave()
+		# LEAVE_RES 未到达的兜底: 超时后强制关连接 (on_close 完成清理)。
+		get_tree().create_timer(1.5).timeout.connect(func() -> void:
+			if _disconnect_after_leave and _net.is_socket_connected():
+				_disconnect_after_leave = false
+				_net.close()
+		)
+		return
+	_net.close()
+
+## 手动离开 3D 地图 (仍保持连接与登录态, 可直接再点"进入3D地图"或换地图)。
+## 发送 PROTO_CMD_CS_MAP3D_LEAVE_REQ, 等 LEAVE_RES 确认后才本地清理;
+## 若连接先断开, _on_net_close 会完成清理。
+func _on_btn_leave_pressed() -> void:
+	if not _net.is_socket_connected():
+		return
+	if not bool(_state.session.get("entered_map", false)):
+		if _ui:
+			_ui.log("✗ 离开失败: 当前不在 3D 地图中")
+		return
+	_request_leave()
+
+## 发送离开请求。ProtoCSMap3DLeaveReq 仅含可选 int32 nothing, 发送 0 即可。
+func _request_leave() -> void:
+	if _leave_pending:
+		return
+	_leave_pending = true
+	_net.send("ProtoCSMap3DLeaveReq", {"nothing": 0}, ProtoCmdScript.ProtoCmd.CS_MAP3D_LEAVE_REQ)
+	if not _disconnect_after_leave:
+		if _ui:
+			_ui.log("正在离开 3D 地图…")
+		# 确认丢失时不本地清理 (服务器仍可能认为在图内), 只解除等待并提示。
+		get_tree().create_timer(3.0).timeout.connect(func() -> void:
+			if _leave_pending and not _disconnect_after_leave:
+				_leave_pending = false
+				if _ui:
+					_ui.log("✗ 离开确认超时: 服务器未回 LEAVE_RES, 请重试或手动断开")
+		)
+
+## 离开地图响应: ret==0 才本地清理; 在地图内断开时无论结果都关连接。
+func _on_message_leave_res(_cmd: int, payload: PackedByteArray) -> void:
+	var was_disconnect := _disconnect_after_leave
+	_leave_pending = false
+	_disconnect_after_leave = false
+	var data := _decode_message(payload, "ProtoCSMap3DLeaveRes")
+	var ret := int(data.get("ret", -1)) if not data.is_empty() else -1
+	if was_disconnect:
+		# on_close 会统一清理 (含登录态), 此处直接关连接。
+		_net.close()
+		return
+	if ret == 0:
+		_exit_map_locally(true)
+		if _ui:
+			_ui.log("✓ 已离开 3D 地图")
+			_ui.set_console(true)
+	else:
+		if _ui:
+			_ui.log("✗ 离开地图失败: ret=%d" % ret)
+
+## 本地退出地图状态 (幂等): 清预测/远端/地图/特效, entered_map=false。
+## keep_login=true 时保留 selfId (离开地图可再进); false 时连登录态一并清 (断开/连接丢失)。
+func _exit_map_locally(keep_login: bool) -> void:
+	if _player_controller and _player_controller.has_method("exit_map"):
+		_player_controller.exit_map()
+	# 角色网格: 遍历副本, 已 queue_free 的节点不再重复释放。
+	var players: Dictionary = _state.store.get("players", {})
+	for pid in players.keys():
+		var pm: Dictionary = players[pid]
+		var group = pm.get("group")
+		if group and is_instance_valid(group):
+			group.queue_free()
+	_state.store["players"] = {}
+	_state.store["bullets"] = {}
+	_state.store["localPos"] = Vector3.ZERO
+	_state.store["serverPos"] = Vector3.ZERO
+	_state.store["coordOffset"] = {"x": 0.0, "y": 0.0, "z": 0.0}
+	_state.store["driftBuf"] = []
+	_state.store["dmgNums"] = []
+	if _world_builder and _world_builder.has_method("clear_map"):
+		_world_builder.clear_map()
+	if _weapons and _weapons.has_method("clear_all"):
+		_weapons.clear_all()
+	_state.session["entered_map"] = false
+	_state.session["selfSleeping"] = false
+	_state.session["selfSleepBedId"] = null
+	_state.session["firing"] = false
+	_state.session["chatOpen"] = false
+	_state.session["offsetReady"] = false
+	_state.session["lastSeq"] = 0
+	_state.session["rtt"] = -1
+	_state.session["GROUND_Y"] = Config.GROUND_Y_DEFAULT
+	if not keep_login:
+		_state.session["selfId"] = null
+		_state.session["userId"] = ""
+		_state.session["current_id"] = ""
+	if _ui and _ui.has_method("reset_telemetry"):
+		_ui.reset_telemetry()
+	if _ui and _ui.has_method("update_sleep_ui"):
+		_ui.update_sleep_ui(false)
+
 func _on_message_login(_cmd: int, payload: PackedByteArray) -> void:
 	if Config.DEBUG_LOG:
 		print("[Login] 收到登录响应, payload 长度: " + str(payload.size()))
@@ -330,6 +468,11 @@ func _on_message_login(_cmd: int, payload: PackedByteArray) -> void:
 	if ret != 0:
 		if Config.DEBUG_LOG:
 			print("[Login] ✗ 登录失败: ret=" + str(ret))
+		if _ui:
+			if ret == Config.ERR_CLIENT_VERSION_MISMATCH:
+				_ui.log("✗ 登录失败: 客户端版本不匹配 (当前版本 %s, 请升级客户端)" % Config.CLIENT_VERSION)
+			else:
+				_ui.log("✗ 登录失败: ret=%d" % ret)
 		return
 
 	var sid := str(data.get("sessionId"))

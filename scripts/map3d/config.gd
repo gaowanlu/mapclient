@@ -71,3 +71,5 @@ const DEBUG_LOG := false        ## 调试日志开关 (true=输出详细日志, 
 # ---- 协议 ----
 const ERR_CLIENT_VERSION_MISMATCH := 1006
 const DEFAULT_MAP_ID := 4
+const CLIENT_VERSION := "1.0.0" ## 客户端发行定版版本: 登录时直接使用, 控制台仅只读显示,
+## 不提供任何手动修改入口。发新版本时只改此处 (并同步 project.godot 的 config/version)。

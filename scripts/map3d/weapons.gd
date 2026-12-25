@@ -345,6 +345,28 @@ func handle_bullet(b: Dictionary) -> void:
 
 	bl["born"] = Time.get_ticks_msec()
 
+## 离开地图/断开连接时清除全部武器特效 (子弹/墙体火花/命中特效/伤害数字)。
+func clear_all() -> void:
+	for bullet_id in _bullets.keys():
+		cleanup_bullet(bullet_id)
+	for entry in _wall_impacts:
+		var group = entry.get("group")
+		if group and is_instance_valid(group):
+			group.queue_free()
+	_wall_impacts.clear()
+	for entry in _hit_effects:
+		var group = entry.get("group")
+		if group and is_instance_valid(group):
+			group.queue_free()
+	_hit_effects.clear()
+	for entry in _damage_numbers:
+		var label = entry.get("label")
+		if label and is_instance_valid(label):
+			label.queue_free()
+	_damage_numbers.clear()
+	if _state:
+		_state.session["firing"] = false
+
 ## 清除子弹实体
 func cleanup_bullet(id: String) -> void:
 	if not _bullets.has(id):

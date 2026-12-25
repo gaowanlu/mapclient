@@ -2,6 +2,7 @@ extends Control
 # ui_manager.gd — HUD 逻辑 (日志面板 / 连接状态 / 遥测 / 聊天 / 控制台)
 
 const Config = preload("res://scripts/map3d/config.gd")
+const Settings = preload("res://scripts/map3d/settings.gd")
 const ProtoCmdScript = preload("res://scripts/proto_res/proto_cmd.gd")
 
 ## 连接状态机 (offline/connecting/online/error)。
@@ -65,8 +66,16 @@ var _bed_prompt_label: Label
 var _settings_panel: Control
 var _settings_tab: Button
 var _settings_back: Button
-var _settings_help_btn: Button
-var _settings_content: RichTextLabel
+var _settings_body: VBoxContainer
+var _settings_reset: Button
+var _settings_done: Button
+var _player_controller: Node
+var _settings := {}
+var _settings_built := false
+var _setting_sliders := {}   ## key -> HSlider
+var _setting_slider_labels := {}  ## key -> Label (当前值)
+var _setting_checks := {}    ## key -> CheckButton
+var _setting_view_option: OptionButton
 var _crosshair: Control
 var _crosshair_tween: Tween  ## 准星 kick 动画 (重触发时先 kill 旧 tween)
 
@@ -92,7 +101,12 @@ var _settings_open := false
 func init(net: Node, state: Node) -> void:
 	_net = net
 	_state = state
+	_sync_settings_to_state()
 	_inject_state()
+
+## 注入 player_controller: 设置页的视角模式需直接读写其当前模式 (V 键切换不经过 UI)。
+func set_player_controller(pc: Node) -> void:
+	_player_controller = pc
 
 ## 将 state 注入到需要自定义绘制的子控件 (小地图 / 漂移仪表)。
 ## 这些控件的 _draw() 依赖 _state, 未注入时直接返回导致空白。
@@ -104,6 +118,8 @@ func _inject_state() -> void:
 
 func _ready() -> void:
 	_cache_nodes()
+	_settings = Settings.load_settings()
+	_build_settings_ui()
 	# 初始连接状态指示
 	set_conn(CONN_OFFLINE)
 	# 初始遥测 (与 tscn 默认一致, 显式设置以保证状态明确)
@@ -193,9 +209,11 @@ func _cache_nodes() -> void:
 	var settings := get_node_or_null("SettingsPanel")
 	if settings:
 		_settings_panel = settings
-		_settings_back = settings.get_node_or_null("VBox/Head/BtnBack")
-		_settings_help_btn = settings.get_node_or_null("VBox/MenuRow/BtnHelp")
-		_settings_content = settings.get_node_or_null("VBox/Content")
+		var vbox := settings.get_node_or_null("Center/Panel/Margin/VBox")
+		_settings_back = vbox.get_node_or_null("Head/BtnBack") if vbox else null
+		_settings_body = vbox.get_node_or_null("Scroll/SettingsBody") if vbox else null
+		_settings_reset = vbox.get_node_or_null("Footer/BtnReset") if vbox else null
+		_settings_done = vbox.get_node_or_null("Footer/BtnDone") if vbox else null
 	
 	var ch := get_node_or_null("Crosshair")
 	if ch:
@@ -219,8 +237,10 @@ func _wire_signals() -> void:
 		_settings_tab.pressed.connect(_on_settings_tab_pressed)
 	if _settings_back:
 		_settings_back.pressed.connect(_on_settings_back_pressed)
-	if _settings_help_btn:
-		_settings_help_btn.pressed.connect(show_operation_help)
+	if _settings_reset:
+		_settings_reset.pressed.connect(_on_settings_reset_pressed)
+	if _settings_done:
+		_settings_done.pressed.connect(_on_settings_back_pressed)
 	if _toggle_others:
 		_toggle_others.pressed.connect(_on_toggle_others_pressed)
 
@@ -329,9 +349,13 @@ func set_settings(open: bool) -> void:
 			# 置顶: 移到兄弟节点最上层, 防止被其它 HUD 层覆盖
 			_settings_panel.move_to_front()
 			_settings_panel.z_index = 100
+			_refresh_settings_ui()
 	if _settings_tab:
 		_settings_tab.text = "◂ 设置" if open else "设置 ▸"
 	_sync_mouse_mode()
+
+func is_settings_open() -> bool:
+	return _settings_open
 
 func _on_settings_tab_pressed() -> void:
 	set_settings(not _settings_open)
@@ -339,10 +363,169 @@ func _on_settings_tab_pressed() -> void:
 func _on_settings_back_pressed() -> void:
 	set_settings(false)
 
-## 显示操作帮助内容 (从设置页面的"操作帮助"菜单进入)。
-func show_operation_help() -> void:
-	if _settings_content:
-		_settings_content.text = "[b]操作帮助[/b]\n\nWASD / 方向键 — 移动\n空格 — 跳跃\n鼠标 — 瞄准\n鼠标左键 — 射击\nV — 切换第一/第三人称\nT — 聊天\nE — 上床/起床\nESC — 解锁鼠标"
+func _on_settings_reset_pressed() -> void:
+	_settings = Settings.defaults()
+	Settings.save_settings(_settings)
+	_sync_settings_to_state()
+	_refresh_settings_ui()
+	if _player_controller and _player_controller.has_method("set_view_mode"):
+		_player_controller.set_view_mode(int(_settings.get(Settings.KEY_VIEW_MODE, 0)))
+
+func _sync_settings_to_state() -> void:
+	if _state:
+		_state.session["settings"] = _settings
+
+func _persist_settings() -> void:
+	_sync_settings_to_state()
+	Settings.save_settings(_settings)
+
+## ---- 设置页 UI 构建 (控件由代码生成, 避免 tscn 臃肿; 值来自 _settings) ----
+func _build_settings_ui() -> void:
+	if _settings_built or not _settings_body:
+		return
+	_settings_built = true
+	# 与其它全屏面板一致的深色面板样式 (tscn 未设 theme, 默认 StyleBox 会偏灰)
+	var panel := _settings_panel.get_node_or_null("Center/Panel") if _settings_panel else null
+	if panel:
+		var style := StyleBoxFlat.new()
+		style.bg_color = Color(0.035, 0.055, 0.102, 0.98)
+		style.border_color = Color(0.435, 0.914, 0.690, 0.45)
+		style.set_border_width_all(1)
+		style.set_corner_radius_all(8)
+		panel.add_theme_stylebox_override("panel", style)
+
+	var view := _make_section("视角")
+	_settings_body.add_child(view)
+	_make_view_row(view)
+	_make_slider_row(view, "视野 (FOV)", Settings.KEY_FOV, Settings.FOV_MIN, Settings.FOV_MAX, 1.0, "%.0f°")
+	_make_check_row(view, "移动时 FOV 增益", "奔跑时视野略微放大", Settings.KEY_SPEED_FOV)
+	_make_check_row(view, "头部晃动", "移动时镜头轻微上下晃动", Settings.KEY_HEADBOB)
+	_make_check_row(view, "上下视角反转", "鼠标上移看向下 (Y 轴翻转)", Settings.KEY_INVERT_Y)
+
+	var sens := _make_section("灵敏度")
+	_settings_body.add_child(sens)
+	_make_slider_row(sens, "鼠标灵敏度", Settings.KEY_MOUSE_SENS, Settings.SENS_MIN, Settings.SENS_MAX, 0.05, "%.2f×")
+	_make_slider_row(sens, "触屏灵敏度", Settings.KEY_TOUCH_SENS, Settings.SENS_MIN, Settings.SENS_MAX, 0.05, "%.2f×")
+
+	var help := _make_section("操作帮助")
+	_settings_body.add_child(help)
+	var help_text := RichTextLabel.new()
+	help_text.bbcode_enabled = true
+	help_text.fit_content = true
+	help_text.scroll_active = false
+	help_text.add_theme_font_size_override("normal_font_size", 11)
+	help_text.add_theme_color_override("default_color", C_CHAT_TEXT)
+	help_text.text = "[b]移动[/b]  WASD / 方向键\n[b]跳跃[/b]  空格\n[b]瞄准[/b]  鼠标\n[b]射击[/b]  鼠标左键\n[b]视角[/b]  V 切换第一 / 第三人称\n[b]聊天[/b]  T\n[b]上床 / 起床[/b]  E\n[b]返回游戏[/b]  ESC (设置页) 或点击空白处重新锁定鼠标"
+	help.add_child(help_text)
+
+	_refresh_settings_ui()
+
+func _make_section(title: String) -> VBoxContainer:
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 6)
+	var lbl := Label.new()
+	lbl.text = title
+	lbl.add_theme_font_size_override("font_size", 13)
+	lbl.add_theme_color_override("font_color", C_SIGNAL)
+	box.add_child(lbl)
+	box.add_child(HSeparator.new())
+	return box
+
+func _make_slider_row(parent: Control, title: String, key: String, min_v: float, max_v: float, step: float, fmt: String) -> void:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	var lbl := Label.new()
+	lbl.text = title
+	lbl.custom_minimum_size = Vector2(120, 0)
+	lbl.add_theme_font_size_override("font_size", 11)
+	lbl.add_theme_color_override("font_color", C_CHAT_TEXT)
+	row.add_child(lbl)
+	var slider := HSlider.new()
+	slider.min_value = min_v
+	slider.max_value = max_v
+	slider.step = step
+	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	slider.value_changed.connect(func(v: float) -> void:
+		_settings[key] = v
+		_persist_settings()
+		_update_slider_label(key, v, fmt)
+	)
+	row.add_child(slider)
+	var val := Label.new()
+	val.custom_minimum_size = Vector2(52, 0)
+	val.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	val.add_theme_font_size_override("font_size", 11)
+	val.add_theme_color_override("font_color", C_AMBER)
+	row.add_child(val)
+	parent.add_child(row)
+	_setting_sliders[key] = slider
+	_setting_slider_labels[key] = val
+
+func _make_check_row(parent: Control, title: String, desc: String, key: String) -> void:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	var check := CheckButton.new()
+	check.text = title
+	check.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	check.add_theme_font_size_override("font_size", 11)
+	check.add_theme_color_override("font_color", C_CHAT_TEXT)
+	check.toggled.connect(func(on: bool) -> void:
+		_settings[key] = on
+		_persist_settings()
+	)
+	row.add_child(check)
+	var d := Label.new()
+	d.text = desc
+	d.add_theme_font_size_override("font_size", 10)
+	d.add_theme_color_override("font_color", C_STEEL)
+	row.add_child(d)
+	parent.add_child(row)
+	_setting_checks[key] = check
+
+func _make_view_row(parent: Control) -> void:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	var lbl := Label.new()
+	lbl.text = "视角模式"
+	lbl.custom_minimum_size = Vector2(120, 0)
+	lbl.add_theme_font_size_override("font_size", 11)
+	lbl.add_theme_color_override("font_color", C_CHAT_TEXT)
+	row.add_child(lbl)
+	var option := OptionButton.new()
+	option.add_item("第一人称")
+	option.add_item("第三人称")
+	option.item_selected.connect(func(idx: int) -> void:
+		_settings[Settings.KEY_VIEW_MODE] = idx
+		_persist_settings()
+		if _player_controller and _player_controller.has_method("set_view_mode"):
+			_player_controller.set_view_mode(idx)
+	)
+	row.add_child(option)
+	parent.add_child(row)
+	_setting_view_option = option
+
+func _update_slider_label(key: String, value: float, fmt: String) -> void:
+	var lbl: Label = _setting_slider_labels.get(key)
+	if lbl:
+		lbl.text = fmt % value
+
+## 打开/重置时把控件刷新为 _settings; 视角以 player_controller 实际模式为准 (V 键可能已切换)。
+func _refresh_settings_ui() -> void:
+	if _player_controller and _player_controller.has_method("get_view_mode"):
+		var mode := int(_player_controller.get_view_mode())
+		if _settings.get(Settings.KEY_VIEW_MODE, 0) != mode:
+			_settings[Settings.KEY_VIEW_MODE] = mode
+			_sync_settings_to_state()
+	for key in _setting_sliders.keys():
+		var slider: HSlider = _setting_sliders[key]
+		slider.set_value_no_signal(float(_settings.get(key, 0.0)))
+		var fmt := "%.0f°" if key == Settings.KEY_FOV else "%.2f×"
+		_update_slider_label(key, slider.value, fmt)
+	for key in _setting_checks.keys():
+		var check: CheckButton = _setting_checks[key]
+		check.set_pressed_no_signal(bool(_settings.get(key, false)))
+	if _setting_view_option:
+		_setting_view_option.select(int(_settings.get(Settings.KEY_VIEW_MODE, 0)))
 
 # ---- 遥测 ----
 func mark_seq() -> void:
@@ -356,6 +539,27 @@ func update_online(n: int) -> void:
 		_tval_online.text = str(n)
 	if _stat_online:
 		_stat_online.text = str(n)
+
+## 离开地图/断开连接后复位遥测: 清身份/地图/RTT/在线数, HP 回默认。
+## 登录态清理 (selfId 置空) 由 game_main 的 _exit_map_locally 负责, 本函数只管显示。
+func reset_telemetry() -> void:
+	if _tval_user:
+		_tval_user.text = "—"
+	if _tval_map:
+		_tval_map.text = "—"
+	if _tval_seq:
+		_tval_seq.text = "0"
+	if _tval_rtt:
+		_tval_rtt.text = "—"
+	if _tval_rtt:
+		_tval_rtt.remove_theme_color_override("font_color")
+	update_online(0)
+	if _state:
+		_state.session["myHp"] = 200
+		_state.session["myMaxHp"] = 200
+		_state.session["kills"] = 0
+		_state.session["deaths"] = 0
+	update_hp_ui()
 
 func update_user(id: String) -> void:
 	if _tval_user:

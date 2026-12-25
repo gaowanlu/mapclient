@@ -43,7 +43,7 @@ theme_override_constants/separation = 10
 layout_mode = 2
 theme_override_colors/font_color = Color(0.435294, 0.913725, 0.690196, 1)
 theme_override_font_sizes/font_size = 14
-text = "AVANT MAPSVR · 控制台"
+text = "控制台"
 
 [node name="Spacer" type="Control" parent="Scroll/VBox/Header" unique_id=2078559988]
 layout_mode = 2
@@ -121,10 +121,13 @@ theme_override_colors/font_color = Color(0.560784, 0.65098, 0.784314, 1)
 theme_override_font_sizes/font_size = 9
 text = "客户端版本"
 
-[node name="FeditVersion" type="LineEdit" parent="Scroll/VBox/FieldVersion" unique_id=1158611322]
+[node name="VersionValue" type="Label" parent="Scroll/VBox/FieldVersion" unique_id=1158611322]
 custom_minimum_size = Vector2(0, 33)
 layout_mode = 2
+theme_override_colors/font_color = Color(0.560784, 0.65098, 0.784314, 1)
+theme_override_font_sizes/font_size = 13
 text = "1.0.0"
+vertical_alignment = 1
 
 [node name="FieldMapId" type="VBoxContainer" parent="Scroll/VBox" unique_id=1506205343]
 layout_mode = 2
@@ -157,14 +160,20 @@ layout_mode = 2
 text = "登录"
 
 [node name="BtnEnter" type="Button" parent="Scroll/VBox/Actions" unique_id=1523008687]
-modulate = Color(0.435294, 0.913725, 0.690196, 1)
 layout_mode = 2
 text = "进入3D地图"
 
 [node name="BtnCreateUser" type="Button" parent="Scroll/VBox/Actions" unique_id=1730148053]
-modulate = Color(0.560784, 0.65098, 0.784314, 1)
 layout_mode = 2
 text = "注册账号"
+
+[node name="BtnDisconnect" type="Button" parent="Scroll/VBox/Actions" unique_id=884210001]
+layout_mode = 2
+text = "断开连接"
+
+[node name="BtnLeave" type="Button" parent="Scroll/VBox/Actions" unique_id=884210002]
+layout_mode = 2
+text = "离开3D地图"
 
 [node name="LogEdit" type="RichTextLabel" parent="Scroll/VBox" unique_id=699895161]
 layout_mode = 2
