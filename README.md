@@ -1,7 +1,8 @@
 # MapClient
 
-用于测试 **MapSvr** 的 Godot Engine 3D 客户端：通过 WebSocket 连接服务器，用 protobuf 收发协议，
-在 3D 场景中验证登录、进出地图、移动、射击、聊天、睡觉等玩法。
+一款基于 Godot Engine 的 **3D RPG FPS** 多人在线游戏客户端：在 3D 场景中探索、移动、战斗、聊天与休息，
+支持第一 / 第三人称视角、真骨骼蒙皮角色、完整 HUD 与键鼠 / 触控操作。
+客户端通过 WebSocket 连接游戏服务器 **MapSvr**，使用 protobuf 收发游戏协议。
 
 - 引擎版本：Godot **4.8**（`project.godot` 的 `config/features`；桌面为默认渲染器，移动端 GL Compatibility）
 - 视口：1280×720，`stretch/mode = canvas_items`
@@ -71,7 +72,7 @@ scenes/map3d/              主场景 main.tscn、调试场景 debug_runner.tscn 
                            （hud/ 下：console / chat / minimap / settings / telemetry_bar /
                             hp_bar / killfeed / crosshair / touch_controls / hint_bar /
                             authority_panel / damage_flash / bed_prompt）
-scripts/map3d/             3D 客户端逻辑
+scripts/map3d/             游戏客户端逻辑
   config.gd                常量：射程、移动速度、固定步预测、插值、相机手感、默认地图等
   state.gd                 共享状态：session（标量）/ store（容器）/ conn（连接）
   net.gd                   WebSocket 传输层，逐帧 poll 收发并回调上层
