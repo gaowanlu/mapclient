@@ -9,16 +9,6 @@
 - 主场景：`scenes/map3d/main.tscn`
 - 引擎官网：https://godotengine.org/
 
-## 功能要点
-
-- **网络同步**：20 Hz 固定步确定性预测（与服务器 `Map3DPhysicsLogic` 对齐）+ 回滚校正；
-  远端玩家走服务器时间轴快照插值（120 ms 延迟缓冲），漂移仪表显示预测误差
-- **视角**：第一 / 第三人称切换（`V` 键或触屏 VIEW 按钮），第三人称轨道跟随相机
-- **角色**：真骨骼蒙皮模型 `assets/characters/soldier_skinned.glb`（Blender 导出，21 根骨骼 + Idle/Walk/Run/Jump 剪辑，`AnimationPlayer` 驱动；由 `tools/build_soldier_skinned.py` 生成）；加载失败时回退程序化关节 rig；视角与角色均加载 AK-47 GLB 模型
-- **场景**：程序化物理天空、双层 MultiMesh 草地、世界空间投影的红砖墙着色器
-- **HUD**：控制台、遥测（用户 / 地图 / SEQ / 在线人数 / RTT）、聊天、HP 与击杀统计、击杀播报、
-  小地图、漂移仪表、设置（含操作帮助）、触控按钮、伤害闪屏、床位提示等
-
 ## 运行
 
 需要安装 Godot 4.8。macOS 上引擎默认不在 `PATH` 中：
@@ -65,42 +55,6 @@ RTT 每 1.5 s 探测一次（`Config.RTT_INTERVAL`）。
 | 聊天 | `T` | — |
 | 上床 / 起床 | `E` | 床按钮 |
 | 释放鼠标 | `Esc` | — |
-
-## 目录结构
-
-```text
-scenes/map3d/              主场景 main.tscn、调试场景 debug_runner.tscn 与 HUD 子场景
-                           （hud/ 下：console / chat / minimap / settings / telemetry_bar /
-                            hp_bar / killfeed / crosshair / touch_controls / hint_bar /
-                            authority_panel / damage_flash / bed_prompt）
-scripts/map2d/             2D 地图玩法 (移植自 mapsvr/testing/html/websocket_pb_demo.html): map2d_controller.gd (2003-2011 协议/输入/相机) + map2d_view.gd (网格/玩家绘制)
-scripts/map3d/             3D 游戏客户端逻辑
-  config.gd                常量：射程、移动速度、固定步预测、插值、相机手感、默认地图等
-  state.gd                 共享状态：session（标量）/ store（容器）/ conn（连接）
-  net.gd                   WebSocket 传输层，逐帧 poll 收发并回调上层
-  proto_adapter.gd         protobuf 编解码（消息体 + cmd 信封）
-  game_main.gd             orchestrator：组装各模块、注册消息处理器与连接回调
-  scene_builder.gd         静态 3D 场景：物理天空 / 地面 / 相机 / 视角模型（AK-47 GLB）
-  world_builder.gd         按服务器下发的配置构建地图与床（红砖墙材质）
-  player_controller.gd     移动 / 碰撞 / 相机 / 床交互、固定步预测与远端插值
-  motion.gd                运动平滑原语：帧率无关指数 / 角度平滑、快照插值缓冲
-  skeletal_avatar.gd       角色骨骼 rig、程序化动画与持枪姿势
-  grass_field.gd           跟随相机的双层 MultiMesh 草地
-  weapons.gd               射击、命中与墙体特效
-  ui_manager.gd            HUD 逻辑：日志、遥测、聊天、面板切换
-  input_manager.gd         键盘 / 鼠标 / 触控输入
-  minimap_control.gd       小地图绘制
-  crosshair.gd             准星绘制
-  drift_meter_control.gd   漂移仪表绘制
-  shaders/                 grass_blade / grass_ground / brick_wall 着色器
-scripts/globals/           ProtoLog：协议收发调试日志（全局类）
-scripts/proto_res/         由 .proto 生成的 GDScript，请勿手改
-assets/                    模型资源：weapons/ak47.glb、characters/soldier_skinned.glb（蒙皮角色）；
-                            characters/soldier.glb 为旧无权重导出，未被引用
-scripts/test_decode_debug.gd  一次性的协议解码调试脚本（SceneTree），不属于主流程
-docs/                      设计与调试文档（agent_debugging.md、骨骼动画 / 角色品质方案等）
-export_presets.cfg         macOS 导出预设
-```
 
 ## proto 生成 GDScript
 
