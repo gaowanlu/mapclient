@@ -20,6 +20,7 @@ extends Control
 signal connect_requested(url: String, user_id: String)
 signal login_requested(user_id: String, password: String)
 signal enter_requested(map_id_text: String)
+signal enter2d_requested(map_id_text: String)
 signal create_user_requested(user_id: String, password: String)
 signal disconnect_requested
 signal leave_requested
@@ -169,6 +170,7 @@ func _wire_panels() -> void:
 		_console.connect_requested.connect(func(url: String, uid: String) -> void: connect_requested.emit(url, uid))
 		_console.login_requested.connect(func(u: String, p: String) -> void: login_requested.emit(u, p))
 		_console.enter_requested.connect(func(t: String) -> void: enter_requested.emit(t))
+		_console.enter2d_requested.connect(func(t: String) -> void: enter2d_requested.emit(t))
 		_console.create_user_requested.connect(func(u: String, p: String) -> void: create_user_requested.emit(u, p))
 		_console.disconnect_requested.connect(func() -> void: disconnect_requested.emit())
 		_console.leave_requested.connect(func() -> void: leave_requested.emit())
@@ -192,6 +194,9 @@ func _process(delta: float) -> void:
 # ---- 面板开关 / 层级 / 鼠标模式 ----
 func is_game_input_active() -> bool:
 	if not _vm.is_bound() or not _vm.entered_map():
+		return false
+	# 2D 模式不锁定鼠标、不驱动 3D 视角/射击 (Map2D 控制器自行处理输入)。
+	if str(_vm.session_value("map_mode", "")) == "2d":
 		return false
 	if _vm.chat_open():
 		return false

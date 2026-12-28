@@ -165,6 +165,10 @@ text = "登录"
 layout_mode = 2
 text = "进入3D地图"
 
+[node name="BtnEnter2D" type="Button" parent="Scroll/VBox/Actions" unique_id=1730148054]
+layout_mode = 2
+text = "进入2D地图"
+
 [node name="BtnCreateUser" type="Button" parent="Scroll/VBox/Actions" unique_id=1730148053]
 layout_mode = 2
 text = "注册账号"
@@ -175,7 +179,7 @@ text = "断开连接"
 
 [node name="BtnLeave" type="Button" parent="Scroll/VBox/Actions" unique_id=884210002]
 layout_mode = 2
-text = "离开3D地图"
+text = "离开地图"
 
 [node name="LogEdit" type="RichTextLabel" parent="Scroll/VBox" unique_id=699895161]
 layout_mode = 2

@@ -46,8 +46,9 @@ GODOT=/Applications/Godot.app/Contents/MacOS/Godot
 
 1. 启动后 HUD 默认显示「控制台」面板，填入 WebSocket 地址（默认 `wss://mfavant.duckdns.org:20026`）
 2. 填写用户名 / 密码 / 协议版本，依次点「连接」→「登录」
-3. 登录成功后填写地图 ID（默认 `4`），点「进入3D地图」
-4. 服务器下发初始化数据与地图数据后，客户端构建地面、墙体、床等场景，随后即可移动、射击、聊天
+3. 登录成功后填写地图 ID（默认 `4`），点「进入3D地图」；或点「进入2D地图」（地图 ID 留空默认 `2`，与 HTML demo 一致）
+4. 3D：服务器下发初始化数据与地图数据后，客户端构建地面、墙体、床等场景，随后即可移动、射击、聊天
+   2D：服务器下发 INIT/STATE 后显示像素网格地图，WASD 移动（80ms 变化才发送输入）、方向键平移相机；离开走 2D LEAVE 协议
 
 RTT 每 1.5 s 探测一次（`Config.RTT_INTERVAL`）。
 
@@ -72,7 +73,8 @@ scenes/map3d/              主场景 main.tscn、调试场景 debug_runner.tscn 
                            （hud/ 下：console / chat / minimap / settings / telemetry_bar /
                             hp_bar / killfeed / crosshair / touch_controls / hint_bar /
                             authority_panel / damage_flash / bed_prompt）
-scripts/map3d/             游戏客户端逻辑
+scripts/map2d/             2D 地图玩法 (移植自 mapsvr/testing/html/websocket_pb_demo.html): map2d_controller.gd (2003-2011 协议/输入/相机) + map2d_view.gd (网格/玩家绘制)
+scripts/map3d/             3D 游戏客户端逻辑
   config.gd                常量：射程、移动速度、固定步预测、插值、相机手感、默认地图等
   state.gd                 共享状态：session（标量）/ store（容器）/ conn（连接）
   net.gd                   WebSocket 传输层，逐帧 poll 收发并回调上层

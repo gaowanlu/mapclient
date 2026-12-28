@@ -237,6 +237,8 @@ func toggle_view_mode() -> void:
 func _process(delta: float) -> void:
 	if _state == null:
 		return
+	if str(_state.session.get("map_mode", "")) == "2d":
+		return # 2D 模式由 Map2D 控制器独占输入, 不跑 3D 预测 tick
 	if _state.session.get("selfId", null) == null:
 		return
 	if _state.session.get("selfSleeping", false):

@@ -6,7 +6,7 @@ const SHOOT_COOLDOWN := 140     ## 射击冷却 (ms)
 const MOVE_SPEED := 7           ## 移动速度 (单位/秒, 服务器 maxSpeed=7)
 const GRAVITY := 28
 const JUMP_SPEED := 17          ## 起跳初速度 (与服务器一致: 可跳上 4.5 高的建筑屋顶)
-const PLAYER_RADIUS := 1.0      ## 玩家碰撞半径 (与服务器 bodyRadius=1.0 一致, 保证预测确定性)
+const PLAYER_RADIUS := 0.8      ## 玩家碰撞半径 (与服务器 bodyRadius=0.8 一致, 保证预测确定性)
 const BODY_HEIGHT := 2.0        ## 玩家碰撞体高度 (脚底到头顶, 与服务器 bodyHeight=2.0 / EYE_HEIGHT 一致)
 const MAX_STEP_HEIGHT := 0.4    ## 自动上下台阶最大高度 (与服务器一致: 楼梯踏步 <= 0.4 可直接走上去)
 const COLLIDE_EPS := 0.0001     ## 碰撞几何容差 (与服务器一致)

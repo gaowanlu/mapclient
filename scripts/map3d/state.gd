@@ -23,6 +23,7 @@ var session := {
 	"mapName": "",
 	"mapSize": Vector3.ZERO,
 	"entered_map": false,
+	"map_mode": "", # "" / "3d" / "2d" (当前模式; 2D 与 3D 互斥)
 	# 床
 	"selfSleeping": false,
 	"selfSleepBedId": null,

@@ -8,6 +8,7 @@ signal close_requested
 signal connect_requested(url: String, user_id: String)
 signal login_requested(user_id: String, password: String)
 signal enter_requested(map_id_text: String)
+signal enter2d_requested(map_id_text: String)
 signal create_user_requested(user_id: String, password: String)
 signal disconnect_requested
 signal leave_requested
@@ -40,6 +41,8 @@ func _ready() -> void:
 			login_requested.emit(_text(_edit_user_id).strip_edges(), _text(_edit_password)))
 		_connect_button(actions, "BtnEnter", func() -> void:
 			enter_requested.emit(_text(_edit_map_id).strip_edges()))
+		_connect_button(actions, "BtnEnter2D", func() -> void:
+			enter2d_requested.emit(_text(_edit_map_id).strip_edges()))
 		_connect_button(actions, "BtnCreateUser", func() -> void:
 			create_user_requested.emit(_text(_edit_user_id).strip_edges(), _text(_edit_password)))
 		_connect_button(actions, "BtnDisconnect", func() -> void: disconnect_requested.emit())

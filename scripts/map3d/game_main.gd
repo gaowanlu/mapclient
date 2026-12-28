@@ -10,6 +10,7 @@ const PlayerControllerScript = preload("res://scripts/map3d/player_controller.gd
 const WorldBuilderScript = preload("res://scripts/map3d/world_builder.gd")
 const WeaponsScript = preload("res://scripts/map3d/weapons.gd")
 const InputManagerScript = preload("res://scripts/map3d/input_manager.gd")
+const Map2DControllerScript = preload("res://scripts/map2d/map2d_controller.gd")
 
 var _state: Node
 var _net: Node
@@ -19,6 +20,7 @@ var _player_controller: Node
 var _world_builder: Node
 var _weapons: Node
 var _input_manager: Node
+var _map2d: Node
 
 var _disconnecting := false ## 手动断开已发起, 等待 on_close 清理 (防重复点击)
 var _leave_pending := false ## LEAVE_REQ 已发出, 等待 LEAVE_RES 确认后才本地清理
@@ -68,6 +70,11 @@ func _ready() -> void:
 	add_child(_input_manager)
 	_input_manager.init(_state, _net, _weapons, _player_controller, _ui)
 
+	_map2d = Map2DControllerScript.new()
+	_map2d.name = "Map2D"
+	add_child(_map2d)
+	_map2d.init(_state, _net, _ui)
+
 	_wire_hud()
 	_register_message_handlers()
 	_wire_net_callbacks()
@@ -89,6 +96,7 @@ func _wire_hud() -> void:
 	_ui.connect_requested.connect(_on_connect_requested)
 	_ui.login_requested.connect(_on_login_requested)
 	_ui.enter_requested.connect(_on_enter_requested)
+	_ui.enter2d_requested.connect(_on_enter2d_requested)
 	_ui.create_user_requested.connect(_on_create_user_requested)
 	_ui.disconnect_requested.connect(_on_disconnect_requested)
 	_ui.leave_requested.connect(_on_leave_requested)
@@ -109,6 +117,12 @@ func _register_message_handlers() -> void:
 	_net.on_message(ProtoCmdScript.ProtoCmd.CS_MAP3D_NOTIFY_BULLET_WALL_HIT, _on_message_bullet_wall_hit)
 	_net.on_message(ProtoCmdScript.ProtoCmd.CS_MAP3D_NOTIFY_HIT_PLAYER, _on_message_hit_player)
 	_net.on_message(ProtoCmdScript.ProtoCmd.CS_MAP3D_NOTIFY_PLAYER_HURT, _on_message_player_hurt)
+	# Map2D (HTML demo protocols 2003-2011), independent of 3D handlers.
+	_net.on_message(ProtoCmdScript.ProtoCmd.CS_MAP_NOTIFY_INIT_DATA, _on_message_map2d_init_data)
+	_net.on_message(ProtoCmdScript.ProtoCmd.CS_MAP_NOTIFY_STATE_DATA, _on_message_map2d_state_data)
+	_net.on_message(ProtoCmdScript.ProtoCmd.CS_MAP_ENTER_RES, _on_message_map2d_enter_res)
+	_net.on_message(ProtoCmdScript.ProtoCmd.CS_MAP_LEAVE_RES, _on_message_map2d_leave_res)
+	_net.on_message(ProtoCmdScript.ProtoCmd.CS_RES_MAP_PONG, _on_message_map2d_pong)
 
 func _wire_net_callbacks() -> void:
 	_net.on_open(_on_net_open)
@@ -212,12 +226,39 @@ func _on_enter_requested(map_id_text: String) -> void:
 	
 	if Config.DEBUG_LOG:
 		print("[EnterMap] → 发送进入地图请求: mapId=" + str(map_id))
+	_state.session["map_mode"] = "3d"
 	if _player_controller and _player_controller.has_method("prepare_enter_map"):
 		_player_controller.prepare_enter_map()
 	var msg := {
 		"mapId": map_id,
 	}
 	_net.send("ProtoCSMap3DEnterReq", msg, ProtoCmdScript.ProtoCmd.CS_MAP3D_ENTER_REQ)
+
+## 是否已在地图内或正在进入 (ENTER_REQ 已发出, INIT/ENTER_RES 尚未确认)。
+## 进入窗口期 map_mode 已置位、entered_map 尚未置位, 此时离开/断开同样要发 LEAVE_REQ。
+func _in_map_or_entering() -> bool:
+	return bool(_state.session.get("entered_map", false)) or str(_state.session.get("map_mode", "")) != ""
+
+## 进入 2D 地图 (HTML demo 协议): 复用同一登录态, 表单地图 ID 留空时默认 2。
+func _on_enter2d_requested(map_id_text: String) -> void:
+	if not _net.is_socket_connected() or _state.session.get("selfId") == null:
+		if _ui:
+			_ui.log("✗ 进入 2D 地图失败: 尚未登录")
+		return
+	if _in_map_or_entering():
+		if _ui:
+			_ui.log("✗ 已在地图内, 请先离开当前地图")
+		return
+	var map_id := 2 # HTML demo 默认 mapId=2
+	if not map_id_text.is_empty():
+		if not map_id_text.is_valid_int():
+			if _ui:
+				_ui.log("✗ 地图 ID 必须为整数")
+			return
+		map_id = map_id_text.to_int()
+	if _scene_builder:
+		_scene_builder.visible = false # 2D 视图不遮挡 3D 场景层
+	_map2d.enter(map_id)
 
 func _on_create_user_requested(user_id: String, password: String) -> void:
 	if not _net.is_socket_connected() or user_id.is_empty() or password.is_empty():
@@ -238,7 +279,7 @@ func _on_disconnect_requested() -> void:
 	_disconnecting = true
 	if _ui:
 		_ui.log("正在断开连接…")
-	if bool(_state.session.get("entered_map", false)):
+	if _in_map_or_entering():
 		_disconnect_after_leave = true
 		_request_leave()
 		# LEAVE_RES 未到达的兜底: 超时后强制关连接 (on_close 完成清理)。
@@ -250,27 +291,30 @@ func _on_disconnect_requested() -> void:
 		return
 	_net.close()
 
-## 手动离开 3D 地图 (仍保持连接与登录态, 可直接再点"进入3D地图"或换地图)。
-## 发送 PROTO_CMD_CS_MAP3D_LEAVE_REQ, 等 LEAVE_RES 确认后才本地清理;
-## 若连接先断开, _on_net_close 会完成清理。
+## 手动离开地图 (2D 走 CS_MAP_LEAVE_REQ, 3D 走 CS_MAP3D_LEAVE_REQ;
+## 仍保持连接与登录态, 可直接再进地图或换地图)。
+## 等 LEAVE_RES 确认后才本地清理; 若连接先断开, _on_net_close 会完成清理。
 func _on_leave_requested() -> void:
 	if not _net.is_socket_connected():
 		return
-	if not bool(_state.session.get("entered_map", false)):
+	if not _in_map_or_entering():
 		if _ui:
-			_ui.log("✗ 离开失败: 当前不在 3D 地图中")
+			_ui.log("✗ 离开失败: 当前不在地图中")
 		return
 	_request_leave()
 
-## 发送离开请求。ProtoCSMap3DLeaveReq 仅含可选 int32 nothing, 发送 0 即可。
+## 发送离开请求。ProtoCSMapLeaveReq / ProtoCSMap3DLeaveReq 均仅含可选 int32 nothing, 发送 0 即可。
 func _request_leave() -> void:
 	if _leave_pending:
 		return
 	_leave_pending = true
-	_net.send("ProtoCSMap3DLeaveReq", {"nothing": 0}, ProtoCmdScript.ProtoCmd.CS_MAP3D_LEAVE_REQ)
+	if str(_state.session.get("map_mode", "")) == "2d":
+		_map2d.request_leave()
+	else:
+		_net.send("ProtoCSMap3DLeaveReq", {"nothing": 0}, ProtoCmdScript.ProtoCmd.CS_MAP3D_LEAVE_REQ)
 	if not _disconnect_after_leave:
 		if _ui:
-			_ui.log("正在离开 3D 地图…")
+			_ui.log("正在离开 %s 地图…" % ("2D" if str(_state.session.get("map_mode", "")) == "2d" else "3D"))
 		# 确认丢失时不本地清理 (服务器仍可能认为在图内), 只解除等待并提示。
 		get_tree().create_timer(3.0).timeout.connect(func() -> void:
 			if _leave_pending and not _disconnect_after_leave:
@@ -322,7 +366,12 @@ func _exit_map_locally(keep_login: bool) -> void:
 		_world_builder.clear_map()
 	if _weapons and _weapons.has_method("clear_all"):
 		_weapons.clear_all()
+	if _map2d and _map2d.has_method("exit_locally"):
+		_map2d.exit_locally()
+	if _scene_builder:
+		_scene_builder.visible = true
 	_state.session["entered_map"] = false
+	_state.session["map_mode"] = ""
 	_state.session["selfSleeping"] = false
 	_state.session["selfSleepBedId"] = null
 	_state.session["firing"] = false
@@ -448,6 +497,9 @@ func _on_rtt_timer_timeout() -> void:
 	var msg := {
 		"clientTime": Time.get_ticks_msec(),
 	}
+	if str(_state.session.get("map_mode", "")) == "2d":
+		_net.send("ProtoCSReqMapPing", {"clientTime": Time.get_ticks_msec()}, ProtoCmdScript.ProtoCmd.CS_REQ_MAP_PING)
+		return
 	_net.send("ProtoCSReqMap3DPing", msg, ProtoCmdScript.ProtoCmd.CS_REQ_MAP3D_PING)
 
 func _on_message_init_data(_cmd: int, payload: PackedByteArray) -> void:
@@ -914,6 +966,60 @@ func _on_message_player_hurt(_cmd: int, payload: PackedByteArray) -> void:
 	if players.has(target_id):
 		if _weapons:
 			_weapons.show_damage_number(local_pos.x, local_pos.y + 3.0, local_pos.z, damage)
+
+## ---- Map2D 处理器 (转发给 Map2D 控制器, 解码方式与 3D 一致) ----
+
+func _on_message_map2d_init_data(_cmd: int, payload: PackedByteArray) -> void:
+	var data := _decode_message(payload, "ProtoCSMapNotifyInitData")
+	if not data.is_empty():
+		_map2d.on_init_data(data)
+
+func _on_message_map2d_state_data(_cmd: int, payload: PackedByteArray) -> void:
+	var data := _decode_message(payload, "ProtoCSMapNotifyStateData")
+	if data.is_empty():
+		return
+	var players := []
+	for p in data.get("players", []):
+		var d := {}
+		for field in ["userId", "x", "y", "vX", "vY", "lastSeq", "lastClientTime"]:
+			var getter: String = "get_" + str(field)
+			if p.has_method(getter):
+				d[field] = p.call(getter)
+		players.append(d)
+	data["players"] = players
+	_map2d.on_state_data(data)
+
+func _on_message_map2d_enter_res(_cmd: int, payload: PackedByteArray) -> void:
+	var data := _decode_message(payload, "ProtoCSMapEnterRes")
+	if not data.is_empty():
+		_map2d.on_enter_res(data)
+
+func _on_message_map2d_leave_res(_cmd: int, payload: PackedByteArray) -> void:
+	var was_disconnect := _disconnect_after_leave
+	_leave_pending = false
+	_disconnect_after_leave = false
+	if was_disconnect:
+		_net.close() # on_close 统一清理
+		return
+	var data := _decode_message(payload, "ProtoCSMapLeaveRes")
+	if data.is_empty():
+		if _ui:
+			_ui.log("✗ 离开 2D 地图失败: 解码失败")
+		return
+	var ret := int(data.get("ret", -1))
+	if ret == 0:
+		# 与 3D 统一: _exit_map_locally 内部会调用 _map2d.exit_locally 并恢复场景层。
+		_exit_map_locally(true)
+		if _ui:
+			_ui.log("✓ 已离开 2D 地图")
+			_ui.set_console(true)
+	elif _ui:
+		_ui.log("✗ 离开 2D 地图失败: ret=%d" % ret)
+
+func _on_message_map2d_pong(_cmd: int, payload: PackedByteArray) -> void:
+	var data := _decode_message(payload, "ProtoCSResMapPong")
+	if not data.is_empty():
+		_map2d.on_pong(data)
 
 func _decode_message(payload: PackedByteArray, type_name: String) -> Dictionary:
 	if Config.DEBUG_LOG:
