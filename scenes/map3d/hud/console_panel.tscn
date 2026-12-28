@@ -70,6 +70,11 @@ theme_override_colors/font_color = Color(0.604, 0.604, 0.58, 1)
 theme_override_font_sizes/font_size = 9
 text = "WebSocket 地址"
 
+[node name="PresetUrl" type="OptionButton" parent="Scroll/VBox/FieldUrl" unique_id=773010001]
+custom_minimum_size = Vector2(0, 33)
+layout_mode = 2
+tooltip_text = "选择预设服务器地址; 也可以在下方手动编辑"
+
 [node name="FeditUrl" type="LineEdit" parent="Scroll/VBox/FieldUrl" unique_id=656565251]
 custom_minimum_size = Vector2(0, 33)
 layout_mode = 2
@@ -179,7 +184,11 @@ text = "断开连接"
 
 [node name="BtnLeave" type="Button" parent="Scroll/VBox/Actions" unique_id=884210002]
 layout_mode = 2
-text = "离开地图"
+text = "离开3D地图"
+
+[node name="BtnLeave2D" type="Button" parent="Scroll/VBox/Actions" unique_id=884210003]
+layout_mode = 2
+text = "离开2D地图"
 
 [node name="LogEdit" type="RichTextLabel" parent="Scroll/VBox" unique_id=699895161]
 layout_mode = 2

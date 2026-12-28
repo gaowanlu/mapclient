@@ -100,6 +100,7 @@ func _wire_hud() -> void:
 	_ui.create_user_requested.connect(_on_create_user_requested)
 	_ui.disconnect_requested.connect(_on_disconnect_requested)
 	_ui.leave_requested.connect(_on_leave_requested)
+	_ui.leave2d_requested.connect(_on_leave2d_requested)
 
 func _register_message_handlers() -> void:
 	_net.on_message(ProtoCmdScript.ProtoCmd.CS_RES_LOGIN, _on_message_login)
@@ -281,7 +282,11 @@ func _on_disconnect_requested() -> void:
 		_ui.log("正在断开连接…")
 	if _in_map_or_entering():
 		_disconnect_after_leave = true
-		_request_leave()
+		# 断开是内部流程 (非控制台按钮): 按当前模式发对应 LEAVE_REQ。
+		if str(_state.session.get("map_mode", "")) == "2d":
+			_request_leave_2d()
+		else:
+			_request_leave_3d()
 		# LEAVE_RES 未到达的兜底: 超时后强制关连接 (on_close 完成清理)。
 		get_tree().create_timer(1.5).timeout.connect(func() -> void:
 			if _disconnect_after_leave and _net.is_socket_connected():
@@ -291,37 +296,58 @@ func _on_disconnect_requested() -> void:
 		return
 	_net.close()
 
-## 手动离开地图 (2D 走 CS_MAP_LEAVE_REQ, 3D 走 CS_MAP3D_LEAVE_REQ;
-## 仍保持连接与登录态, 可直接再进地图或换地图)。
+## 手动离开 3D 地图 (CS_MAP3D_LEAVE_REQ; 仍保持连接与登录态, 可直接再进地图或换地图)。
 ## 等 LEAVE_RES 确认后才本地清理; 若连接先断开, _on_net_close 会完成清理。
+## 与 2D 离开 (CS_MAP_LEAVE_REQ) 是两个独立协议, 不共用入口, 仅在 3D 模式下可用。
 func _on_leave_requested() -> void:
 	if not _net.is_socket_connected():
 		return
-	if not _in_map_or_entering():
+	if str(_state.session.get("map_mode", "")) != "3d":
 		if _ui:
-			_ui.log("✗ 离开失败: 当前不在地图中")
+			_ui.log("✗ 离开失败: 当前不在 3D 地图中")
 		return
-	_request_leave()
+	_request_leave_3d()
 
-## 发送离开请求。ProtoCSMapLeaveReq / ProtoCSMap3DLeaveReq 均仅含可选 int32 nothing, 发送 0 即可。
-func _request_leave() -> void:
+## 手动离开 2D 地图 (CS_MAP_LEAVE_REQ; 仍保持连接与登录态, 可直接再进地图或换地图)。
+## 等 LEAVE_RES 确认后才本地清理; 若连接先断开, _on_net_close 会完成清理。
+func _on_leave2d_requested() -> void:
+	if not _net.is_socket_connected():
+		return
+	if str(_state.session.get("map_mode", "")) != "2d":
+		if _ui:
+			_ui.log("✗ 离开失败: 当前不在 2D 地图中")
+		return
+	_request_leave_2d()
+
+## 发送 3D 离开请求。ProtoCSMap3DLeaveReq 仅含可选 int32 nothing, 发送 0 即可。
+func _request_leave_3d() -> void:
 	if _leave_pending:
 		return
 	_leave_pending = true
-	if str(_state.session.get("map_mode", "")) == "2d":
-		_map2d.request_leave()
-	else:
-		_net.send("ProtoCSMap3DLeaveReq", {"nothing": 0}, ProtoCmdScript.ProtoCmd.CS_MAP3D_LEAVE_REQ)
-	if not _disconnect_after_leave:
-		if _ui:
-			_ui.log("正在离开 %s 地图…" % ("2D" if str(_state.session.get("map_mode", "")) == "2d" else "3D"))
-		# 确认丢失时不本地清理 (服务器仍可能认为在图内), 只解除等待并提示。
-		get_tree().create_timer(3.0).timeout.connect(func() -> void:
-			if _leave_pending and not _disconnect_after_leave:
-				_leave_pending = false
-				if _ui:
-					_ui.log("✗ 离开确认超时: 服务器未回 LEAVE_RES, 请重试或手动断开")
-		)
+	_net.send("ProtoCSMap3DLeaveReq", {"nothing": 0}, ProtoCmdScript.ProtoCmd.CS_MAP3D_LEAVE_REQ)
+	_after_leave_sent("3D")
+
+## 发送 2D 离开请求。ProtoCSMapLeaveReq 仅含可选 int32 nothing, 发送 0 即可。
+func _request_leave_2d() -> void:
+	if _leave_pending:
+		return
+	_leave_pending = true
+	_map2d.request_leave()
+	_after_leave_sent("2D")
+
+## 离开请求已发出后的公共收尾: 提示与确认超时兜底 (不本地清理)。
+func _after_leave_sent(label: String) -> void:
+	if _disconnect_after_leave:
+		return
+	if _ui:
+		_ui.log("正在离开 %s 地图…" % label)
+	# 确认丢失时不本地清理 (服务器仍可能认为在图内), 只解除等待并提示。
+	get_tree().create_timer(3.0).timeout.connect(func() -> void:
+		if _leave_pending and not _disconnect_after_leave:
+			_leave_pending = false
+			if _ui:
+				_ui.log("✗ 离开确认超时: 服务器未回 LEAVE_RES, 请重试或手动断开")
+	)
 
 ## 离开地图响应: ret==0 才本地清理; 在地图内断开时无论结果都关连接。
 func _on_message_leave_res(_cmd: int, payload: PackedByteArray) -> void:

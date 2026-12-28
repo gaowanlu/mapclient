@@ -2,6 +2,8 @@
 # 设置存放在 State.session["settings"] (Dictionary), 供 input_manager / player_controller 读取。
 # 本脚本不依赖场景, 用 static 方法供各模块共享, 避免重复定义默认值与范围。
 
+const Config = preload("res://scripts/map3d/config.gd")
+
 const PATH := "user://settings.cfg"
 const SECTION := "settings"
 
@@ -12,6 +14,7 @@ const KEY_SPEED_FOV := "speed_fov"         ## 移动时 FOV 增益开关
 const KEY_HEADBOB := "headbob"             ## 头部晃动开关
 const KEY_INVERT_Y := "invert_y"           ## 上下视角反转
 const KEY_VIEW_MODE := "view_mode"         ## 0=第一人称 1=第三人称
+const KEY_SERVER_URL := "server_url"       ## 控制台上次使用的 WebSocket 地址
 
 const SENS_MIN := 0.5
 const SENS_MAX := 2.0
@@ -28,6 +31,7 @@ static func defaults() -> Dictionary:
 		KEY_HEADBOB: true,
 		KEY_INVERT_Y: false,
 		KEY_VIEW_MODE: 0,
+		KEY_SERVER_URL: Config.WS_URL_DEFAULT,
 	}
 
 ## 读取持久化设置并与默认值合并; 文件损坏/缺失时返回默认值 (不抛错)。
@@ -59,6 +63,8 @@ static func _sanitize(key: String, value: Variant) -> Variant:
 			return bool(value)
 		KEY_VIEW_MODE:
 			return 1 if int(value) == 1 else 0
+		KEY_SERVER_URL:
+			return value if value is String and (value.begins_with("ws://") or value.begins_with("wss://")) else defaults()[key]
 		_:
 			return value
 

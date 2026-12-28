@@ -57,6 +57,16 @@ func is_logged_in() -> bool:
 func entered_map() -> bool:
 	return bool(session_value("entered_map", false))
 
+## 当前玩法模式: "" (未入图) / "3d" / "2d" (2D 与 3D 互斥)。
+func map_mode() -> String:
+	return str(session_value("map_mode", ""))
+
+func is_3d_mode() -> bool:
+	return map_mode() == "3d"
+
+func is_2d_mode() -> bool:
+	return map_mode() == "2d"
+
 func chat_open() -> bool:
 	return bool(session_value("chatOpen", false))
 

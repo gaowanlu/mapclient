@@ -23,7 +23,8 @@ signal enter_requested(map_id_text: String)
 signal enter2d_requested(map_id_text: String)
 signal create_user_requested(user_id: String, password: String)
 signal disconnect_requested
-signal leave_requested
+signal leave_requested ## 离开 3D 地图 (CS_MAP3D_LEAVE_REQ)
+signal leave2d_requested ## 离开 2D 地图 (CS_MAP_LEAVE_REQ, 与 3D 独立协议)
 signal chat_send_requested(text: String)
 
 const Config = preload("res://scripts/map3d/config.gd")
@@ -56,11 +57,14 @@ var _online_players := 0
 var _settings: Dictionary = {}
 var _chat_lines: Array[Dictionary] = []  # 保留发送者列表以便关闭时复位; 渲染在 ChatPanel
 var _coord_accum := 0.0
+var _applied_mode := "" ## 上次已应用到面板的 map_mode; 初始未应用时为哨兵值
+var _mode_applied := false
 
 # ---- 初始化 (由 orchestrator 调用; 子节点 _ready 已先执行) ----
 func init(net: Node, state: Node) -> void:
 	_net = net
 	_vm.bind(state)
+	_apply_mode_ui()
 	if _minimap:
 		_minimap.init(_vm)
 	var drift_meter := _authority.get_node_or_null("VBox/DriftMeter") if _authority else null
@@ -76,6 +80,9 @@ func set_player_controller(pc: Node) -> void:
 func _ready() -> void:
 	_apply_theme()
 	_bind_panels()
+	# ViewModel 尚未绑定 (init 随后才调用), 模式未知: 先隐藏全部 3D 专属面板,
+	# 避免在大厅/2D 场景中闪现, init() 绑定后按真实模式再应用一次。
+	_apply_mode_ui()
 	if _telemetry:
 		_telemetry.reset()
 	if _console:
@@ -174,6 +181,8 @@ func _wire_panels() -> void:
 		_console.create_user_requested.connect(func(u: String, p: String) -> void: create_user_requested.emit(u, p))
 		_console.disconnect_requested.connect(func() -> void: disconnect_requested.emit())
 		_console.leave_requested.connect(func() -> void: leave_requested.emit())
+		_console.leave2d_requested.connect(func() -> void: leave2d_requested.emit())
+		_console.server_url_changed.connect(func(url: String) -> void: _on_server_url_changed(url))
 	if _chat:
 		_chat.send_requested.connect(_on_chat_send_requested)
 	if _authority:
@@ -187,16 +196,49 @@ func _wire_panels() -> void:
 func _process(delta: float) -> void:
 	if not _vm.is_bound():
 		return
+	# map_mode 由 game_main / Map2D 直接写入 state, 轮询检测切换并同步面板显隐。
+	_apply_mode_ui()
+	if not _vm.is_3d_mode():
+		# 2D / 未入图: 3D 专属面板已隐藏, 其周期刷新也一并跳过。
+		return
 	update_bed_prompt()
 	update_coord_panel(delta)
 	draw_minimap()
+
+## 按当前 map_mode 隔离 3D 专属 UI: 仅 "3d" 时显示, "2d"/未入图一律隐藏。
+## TelemetryBar / ConsolePanel / ChatPanel / SettingsPanel 是共享 UI, 不受此影响。
+func _apply_mode_ui() -> void:
+	var mode := _vm.map_mode() if _vm.is_bound() else ""
+	if _mode_applied and mode == _applied_mode:
+		return
+	_mode_applied = true
+	_applied_mode = mode
+	var show_3d := mode == "3d"
+	if _hp_bar:
+		_hp_bar.visible = show_3d
+	if _minimap:
+		_minimap.visible = show_3d
+	if _crosshair:
+		_crosshair.visible = show_3d
+	if _damage_flash:
+		_damage_flash.visible = show_3d
+	if _killfeed:
+		_killfeed.visible = show_3d
+	# BedPrompt 的显隐由 set_prompt 自管, 非 3D 时直接强制隐藏并清提示文本。
+	if _bed_prompt:
+		_bed_prompt.visible = false
+		if not show_3d:
+			_bed_prompt.set_prompt("")
+	# 漂移/预测面板是 3D 专用: 切出 3D 时若开着则收起。
+	if not show_3d and _authority_open:
+		set_authority(false)
 
 # ---- 面板开关 / 层级 / 鼠标模式 ----
 func is_game_input_active() -> bool:
 	if not _vm.is_bound() or not _vm.entered_map():
 		return false
 	# 2D 模式不锁定鼠标、不驱动 3D 视角/射击 (Map2D 控制器自行处理输入)。
-	if str(_vm.session_value("map_mode", "")) == "2d":
+	if _vm.is_2d_mode():
 		return false
 	if _vm.chat_open():
 		return false
@@ -331,27 +373,40 @@ func _on_chat_send_requested(text: String) -> void:
 
 # ---- 战斗 / 提示 ----
 func killfeed(text: String) -> void:
+	if _vm.is_bound() and not _vm.is_3d_mode():
+		return
 	if _killfeed:
 		_killfeed.push(text)
 
 func update_hp_ui() -> void:
+	# 2D 无 HP/击杀概念, 且 update_online 会在 2D 状态同步时调用到此: 非 3D 时不刷新、不复现。
+	if _vm.is_bound() and not _vm.is_3d_mode():
+		if _hp_bar:
+			_hp_bar.visible = false
+		return
 	if _hp_bar:
 		_hp_bar.render(_vm.hp(), _vm.max_hp(), _vm.kills(), _vm.deaths(), _online_players)
 
 func flash_damage() -> void:
+	if _vm.is_bound() and not _vm.is_3d_mode():
+		return
 	if _damage_flash:
 		_damage_flash.flash()
 
 func kick_crosshair() -> void:
+	if _vm.is_bound() and not _vm.is_3d_mode():
+		return
 	if _crosshair:
 		_crosshair.kick()
 
 func update_sleep_ui(sleeping: bool) -> void:
+	if _vm.is_bound() and not _vm.is_3d_mode():
+		return
 	if _bed_prompt:
 		_bed_prompt.set_prompt("睡觉中 · 按 E 起床" if sleeping else "按 E 上床睡觉")
 
 func update_bed_prompt() -> void:
-	if not _vm.is_bound() or not _vm.is_logged_in():
+	if not _vm.is_bound() or not _vm.is_3d_mode() or not _vm.is_logged_in():
 		return
 	if bool(_vm.session_value("selfSleeping", false)):
 		if _bed_prompt:
@@ -362,7 +417,7 @@ func update_bed_prompt() -> void:
 
 # ---- 漂移面板 / 小地图 ----
 func update_coord_panel(dt: float) -> void:
-	if not _vm.is_bound():
+	if not _vm.is_bound() or not _vm.is_3d_mode():
 		return
 	_coord_accum += dt
 	if _coord_accum < 0.1:
@@ -393,13 +448,23 @@ func update_coord_panel(dt: float) -> void:
 		})
 
 func draw_minimap() -> void:
+	if _vm.is_bound() and not _vm.is_3d_mode():
+		return
 	if _minimap:
 		_minimap.queue_redraw()
 
 # ---- 设置 (协调层负责持久化与应用, 面板只负责表单) ----
 func _load_settings() -> void:
 	_settings = Settings.load_settings()
+	if _console and _console.has_method("set_server_url"):
+		_console.set_server_url(str(_settings.get(Settings.KEY_SERVER_URL, Config.WS_URL_DEFAULT)))
 	_sync_settings_to_state()
+
+func _on_server_url_changed(url: String) -> void:
+	if _settings.get(Settings.KEY_SERVER_URL) == url:
+		return
+	_settings[Settings.KEY_SERVER_URL] = url
+	_persist_settings()
 
 func _sync_settings_to_state() -> void:
 	if _vm.is_bound():

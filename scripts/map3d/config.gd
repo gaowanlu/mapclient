@@ -63,6 +63,9 @@ const CHAT_MAX_LEN := 120
 const CHAT_LINE_MAX := 60
 
 # ---- 网络 ----
+const WS_URL_PROD := "wss://mfavant.duckdns.org:20026" ## 线上服务器 WebSocket 地址
+const WS_URL_LOCAL := "ws://127.0.0.1:20026"            ## 本地调试服务器 WebSocket 地址
+const WS_URL_DEFAULT := WS_URL_PROD                      ## 控制台首次打开时的默认地址
 const RTT_INTERVAL := 1500    ## RTT 探测间隔 (ms, 与 HTML 客户端对齐)
 
 # ---- 调试 ----

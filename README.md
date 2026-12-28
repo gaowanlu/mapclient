@@ -44,7 +44,7 @@ GODOT=/Applications/Godot.app/Contents/MacOS/Godot
 
 ## 使用流程
 
-1. 启动后 HUD 默认显示「控制台」面板，填入 WebSocket 地址（默认 `wss://mfavant.duckdns.org:20026`）
+1. 启动后 HUD 默认显示「控制台」面板，选择 WebSocket 地址预设（线上 `wss://mfavant.duckdns.org:20026` / 本地调试 `ws://127.0.0.1:20026`，也可手动编辑），上次使用的地址会被记住
 2. 填写用户名 / 密码 / 协议版本，依次点「连接」→「登录」
 3. 登录成功后填写地图 ID（默认 `4`），点「进入3D地图」；或点「进入2D地图」（地图 ID 留空默认 `2`，与 HTML demo 一致）
 4. 3D：服务器下发初始化数据与地图数据后，客户端构建地面、墙体、床等场景，随后即可移动、射击、聊天
