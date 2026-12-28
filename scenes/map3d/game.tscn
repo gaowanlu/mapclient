@@ -1,0 +1,10 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/map3d/map3d_game.gd" id="1_game"]
+[ext_resource type="Script" path="res://scripts/map3d/scene_builder.gd" id="2_builder"]
+
+[node name="Map3D" type="Node3D"]
+script = ExtResource("1_game")
+
+[node name="SceneBuilder" type="Node3D" parent="."]
+script = ExtResource("2_builder")

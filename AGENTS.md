@@ -8,7 +8,7 @@ A **Godot 4.x (GDScript)** project — a 3D client for "MapSvr". There is no web
 
 - Engine: **Godot 4.7.2**, forward_plus renderer (GL Compatibility on mobile), 640×360 viewport integer-scaled to 1280×720.
 - The Godot binary lives at `/Applications/Godot.app/Contents/MacOS/Godot` and is **not** on `PATH`.
-- Main scene: `scenes/map3d/main.tscn` (set in `project.godot`).
+- Main scene: `scenes/main.tscn` (shell: connection/login/HUD; gameplay is separate scenes `scenes/map2d/game.tscn` and `scenes/map3d/game.tscn`, set in `project.godot`).
 
 ## Interacting with Godot (prefer MCP)
 
@@ -38,7 +38,7 @@ GODOT=/Applications/Godot.app/Contents/MacOS/Godot
 
 "$GODOT" --path . --editor                            # open the editor
 "$GODOT" --path .                                      # run the main scene
-"$GODOT" --path . scenes/map3d/main.tscn               # run one scene
+"$GODOT" --path . scenes/map2d/game.tscn               # run one scene
 "$GODOT" --headless --path . --quit-after 2              # quick headless smoke test
 ```
 
@@ -46,7 +46,7 @@ The only automated tests are the godobuf unit tests under `addons/godobuf/test/`
 
 ## Layout & boundaries
 
-- `scenes/map3d/` — 3D game scenes: `main.tscn` plus `hud/` sub-scenes (chat, console, minimap, settings, etc.)
+- `scenes/map3d/` — 3D game scene `game.tscn` plus `hud/` sub-scenes (chat, console, minimap, settings, etc.); `scenes/map2d/` — 2D game scene `game.tscn`
 - `scripts/map3d/` — 3D game logic, self-contained module:
   - `config.gd` / `state.gd` / `net.gd` — constants, shared state, WebSocket transport
   - `scene_builder.gd` / `world_builder.gd` / `player_controller.gd` — world & player

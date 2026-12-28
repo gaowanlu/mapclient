@@ -1,7 +1,7 @@
 class_name ChatPanel
 extends Control
 # chat_panel.gd — 聊天视图 (日志 + 输入栏)。
-# 只负责渲染与提交信号; 是否可打开、发送到网络由 HudRoot / game_main 决定。
+# 只负责渲染与提交信号; 是否可打开、发送到网络由 HudRoot / 外壳决定。
 
 signal send_requested(text: String)
 signal closed

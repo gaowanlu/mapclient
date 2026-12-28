@@ -454,7 +454,7 @@ func _update_rendered_local_pos() -> void:
 	_on_ground = _pred_on_ground
 	_state.session["onGround"] = _on_ground
 
-## ---- 服务器同步/预测回滚 API (由 game_main 消息处理调用) ----
+## ---- 服务器同步/预测回滚 API (由 map3d_game 消息处理调用) ----
 
 ## 进入地图请求发出时重置: 等待新的 INIT_DATA 建立预测基线。
 func prepare_enter_map() -> void:
@@ -470,7 +470,7 @@ func prepare_enter_map() -> void:
 	_render_server_time = 0.0
 
 ## 离开地图/断开连接时重置: 停预测, 清远端快照/动画缓冲, 恢复第一人称视模型可见性。
-## 角色网格本体由 game_main 清理 store.players 时 queue_free, 本函数只复位预测与缓冲状态。
+## 角色网格本体由 map3d_game 清理 store.players 时 queue_free, 本函数只复位预测与缓冲状态。
 func exit_map() -> void:
 	prepare_enter_map()
 	_remote_buffers.clear()

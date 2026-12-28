@@ -1,9 +1,10 @@
 extends Node
-# map2d_controller.gd — Map2D 玩法 (移植自 mapsvr/testing/html/websocket_pb_demo.html)。
-# 与 3D 完全独立的模式: 复用 Net (WebSocket + ProtoAdapter) 与登录流程,
+# map2d_controller.gd — Map2D 玩法场景根节点 (scenes/map2d/game.tscn)。
+# 移植自 mapsvr/testing/html/websocket_pb_demo.html。与 3D 完全独立:
 # 只处理 2D 协议 (2003 INIT / 2004-2005 PING-PONG / 2006 INPUT / 2007 STATE /
-# 2008-2009 ENTER / 2010-2011 LEAVE)。坐标/速度均为像素整数, 无 ×1000 缩放,
-# 无碰撞/重力/预测回滚 — 与 HTML 一致, 由服务器权威同步。
+# 2008-2009 ENTER / 2010-2011 LEAVE), 连接/登录/HUD 由外壳注入。
+# 坐标/速度均为像素整数, 无 ×1000 缩放, 无碰撞/重力/预测回滚 —
+# 与 HTML 一致, 由服务器权威同步。
 # 输入: WASD 每 80ms 检查一次, 方向变化时才发 ProtoCSReqMapInput (HTML 同款去抖);
 # 方向键平移相机 (仅未初始化/跟随前有用, STATE 下发后相机重新跟随自己)。
 
@@ -17,6 +18,7 @@ const CAM_PAN_STEP := 100 ## 方向键单次平移像素 (HTML 100)
 var _state: Node
 var _net: Node
 var _ui: Node
+var _shell: Node
 
 var _view: Node2D
 var _active := false ## 已发出 ENTER_REQ (等待 INIT/ENTER_RES)
@@ -30,21 +32,38 @@ var _sent_dir := Vector2.ZERO
 var _send_accum := 0.0
 var _self_id := ""
 
-func init(state: Node, net: Node, ui: Node) -> void:
+## 外壳注入共享依赖 (在实例 add_child 后调用)。视图取场景子节点 Map2DView。
+func setup(state: Node, net: Node, ui: Node, shell: Node) -> void:
 	_state = state
 	_net = net
 	_ui = ui
+	_shell = shell
+	_view = get_node_or_null("Map2DView")
 	if _view == null:
 		_view = Map2DViewScript.new()
 		_view.name = "Map2DView"
 		_view.visible = false
-		add_child(_view) # Node2D 作普通 Node 的子节点仍渲染在画布上
+		add_child(_view)
+	else:
+		_view.visible = false
 	_push_view()
+	_register_message_handlers()
+
+func _register_message_handlers() -> void:
+	_net.on_message(ProtoCmdScript.ProtoCmd.CS_MAP_NOTIFY_INIT_DATA, _on_message_init_data)
+	_net.on_message(ProtoCmdScript.ProtoCmd.CS_MAP_NOTIFY_STATE_DATA, _on_message_state_data)
+	_net.on_message(ProtoCmdScript.ProtoCmd.CS_MAP_ENTER_RES, _on_message_enter_res)
+	_net.on_message(ProtoCmdScript.ProtoCmd.CS_MAP_LEAVE_RES, _on_message_leave_res)
+	_net.on_message(ProtoCmdScript.ProtoCmd.CS_RES_MAP_PONG, _on_message_pong)
+
+## RTT 探测: 2D 协议 ping。
+func ping() -> void:
+	_net.send("ProtoCSReqMapPing", {"clientTime": Time.get_ticks_msec()}, ProtoCmdScript.ProtoCmd.CS_REQ_MAP_PING)
 
 func is_active() -> bool:
 	return _active
 
-## 进入 2D 地图: 重置本地状态并发送 ENTER_REQ (game_main 负责登录/参数校验)。
+## 进入 2D 地图: 重置本地状态并发送 ENTER_REQ (外壳负责登录/参数校验)。
 func enter(map_id: int) -> void:
 	_active = true
 	_inited = false
@@ -137,8 +156,8 @@ func on_pong(data: Dictionary) -> void:
 	if rtt >= 0 and rtt < 60000 and _ui:
 		_ui.update_rtt(rtt)
 
-## 本地退出 (keep_login=true 时保留 selfId, 由 game_main 统一决定)。
-func exit_locally() -> void:
+## 本地退出 (keep_login=true 时保留 selfId, 由外壳统一决定)。
+func exit_locally(keep_login: bool = true) -> void:
 	_active = false
 	_inited = false
 	_players = {}
@@ -149,8 +168,14 @@ func exit_locally() -> void:
 	_state.session["entered_map"] = false
 	_state.session["map_mode"] = ""
 	_state.session["lastSeq"] = 0
+	if not keep_login:
+		_state.session["selfId"] = null
+		_state.session["userId"] = ""
+		_state.session["current_id"] = ""
 	_view.visible = false
 	_push_view()
+	if _shell:
+		_shell.on_map_exited(keep_login)
 
 func _process(delta: float) -> void:
 	if not _active:
@@ -218,3 +243,75 @@ func _is_typing() -> bool:
 
 func _viewport_size() -> Vector2:
 	return get_viewport().get_visible_rect().size if get_viewport() else Vector2(1280, 720)
+
+## ---- 2D 协议处理器 (本场景自注册, 解码方式与 3D 一致) ----
+
+func _on_message_init_data(_cmd: int, payload: PackedByteArray) -> void:
+	var data := _decode_message(payload, "ProtoCSMapNotifyInitData")
+	if not data.is_empty():
+		on_init_data(data)
+
+func _on_message_state_data(_cmd: int, payload: PackedByteArray) -> void:
+	var data := _decode_message(payload, "ProtoCSMapNotifyStateData")
+	if data.is_empty():
+		return
+	var players := []
+	for p in data.get("players", []):
+		var d := {}
+		for field in ["userId", "x", "y", "vX", "vY", "lastSeq", "lastClientTime"]:
+			var getter: String = "get_" + str(field)
+			if p.has_method(getter):
+				d[field] = p.call(getter)
+		players.append(d)
+	data["players"] = players
+	on_state_data(data)
+
+func _on_message_enter_res(_cmd: int, payload: PackedByteArray) -> void:
+	var data := _decode_message(payload, "ProtoCSMapEnterRes")
+	if not data.is_empty():
+		on_enter_res(data)
+
+func _on_message_leave_res(_cmd: int, payload: PackedByteArray) -> void:
+	var was_disconnect: bool = _shell.consume_disconnect_after_leave() if _shell else false
+	if _shell:
+		_shell.clear_leave_pending()
+	if was_disconnect:
+		_shell.close_connection() # on_close 统一清理
+		return
+	var data := _decode_message(payload, "ProtoCSMapLeaveRes")
+	if data.is_empty():
+		if _ui:
+			_ui.log("✗ 离开 2D 地图失败: 解码失败")
+		return
+	var ret := int(data.get("ret", -1))
+	if ret == 0:
+		exit_locally(true)
+		if _ui:
+			_ui.log("✓ 已离开 2D 地图")
+			_ui.set_console(true)
+	elif _ui:
+		_ui.log("✗ 离开 2D 地图失败: ret=%d" % ret)
+
+func _on_message_pong(_cmd: int, payload: PackedByteArray) -> void:
+	var data := _decode_message(payload, "ProtoCSResMapPong")
+	if not data.is_empty():
+		on_pong(data)
+
+func _decode_message(payload: PackedByteArray, type_name: String) -> Dictionary:
+	var adapter := _get_proto_adapter()
+	if adapter == null:
+		return {}
+	var message: Object = adapter.decode_message(payload, type_name)
+	if message == null:
+		return {}
+	var result := {}
+	var data: Dictionary = message.get("data")
+	for tag in data:
+		var field = data[tag].field
+		result[field.name] = field.value
+	return result
+
+func _get_proto_adapter() -> RefCounted:
+	if _net and _net.has_method("get_proto_adapter"):
+		return _net.get_proto_adapter()
+	return null

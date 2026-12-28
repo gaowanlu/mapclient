@@ -11,7 +11,7 @@ extends Control
 #   协调层: 本类 —— 持有 Net/Settings/PlayerController 引用, 负责
 #           面板开关与层级、鼠标模式、聊天发送、设置持久化与应用、
 #           周期性刷新 (床提示/漂移面板/小地图)。
-#   外部调用: game_main / input_manager 通过本类的公开 API
+#   外部调用: shell/map 场景脚本 / input_manager 通过本类的公开 API
 #           (log / set_conn / update_* / open_chat ...) 推送数据,
 #           并订阅 connect_requested / login_requested 等信号。
 #
@@ -196,7 +196,7 @@ func _wire_panels() -> void:
 func _process(delta: float) -> void:
 	if not _vm.is_bound():
 		return
-	# map_mode 由 game_main / Map2D 直接写入 state, 轮询检测切换并同步面板显隐。
+	# map_mode 由外壳 / 地图场景直接写入 state, 轮询检测切换并同步面板显隐。
 	_apply_mode_ui()
 	if not _vm.is_3d_mode():
 		# 2D / 未入图: 3D 专属面板已隐藏, 其周期刷新也一并跳过。

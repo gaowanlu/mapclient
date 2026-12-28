@@ -1,0 +1,10 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/map2d/map2d_controller.gd" id="1_controller"]
+[ext_resource type="Script" path="res://scripts/map2d/map2d_view.gd" id="2_view"]
+
+[node name="Map2D" type="Node"]
+script = ExtResource("1_controller")
+
+[node name="Map2DView" type="Node2D" parent="."]
+script = ExtResource("2_view")

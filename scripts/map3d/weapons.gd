@@ -334,7 +334,7 @@ func handle_bullet(b: Dictionary) -> void:
 	var bl: Dictionary = _bullets[bullet_id]
 	var mesh: MeshInstance3D = bl.get("mesh")
 
-	# 注意: b.x/y/z 已转换为本地坐标 (由 game_main.gd 的坐标转换处理)
+	# 注意: b.x/y/z 已转换为本地坐标 (由 map3d_game.gd 的坐标转换处理)
 	var pos := Vector3(
 		float(b.get("x", 0)),
 		float(b.get("y", 0)),

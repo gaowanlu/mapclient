@@ -6,7 +6,7 @@
 
 - 引擎版本：Godot **4.8**（`project.godot` 的 `config/features`；桌面为默认渲染器，移动端 GL Compatibility）
 - 视口：1280×720，`stretch/mode = canvas_items`
-- 主场景：`scenes/map3d/main.tscn`
+- 主场景：`scenes/main.tscn`（外壳：连接/登录/HUD；玩法为独立场景 `scenes/map2d/game.tscn` 与 `scenes/map3d/game.tscn`）
 - 引擎官网：https://godotengine.org/
 
 ## 运行
@@ -74,7 +74,7 @@ RTT 每 1.5 s 探测一次（`Config.RTT_INTERVAL`）。
   `--output` 用 `res://` 路径；参数直接跟在命令后，不要再加 `--` 分隔符。
 
 新增协议后，还需在 `scripts/map3d/proto_adapter.gd` 的类型注册表中登记消息类，
-并在 `scripts/map3d/game_main.gd` 中注册对应的 cmd 处理器。
+并在对应场景脚本（`scripts/shell/main.gd` 或 `scripts/map2d/` / `scripts/map3d/map3d_game.gd`）中注册对应的 cmd 处理器。
 
 ## 调试
 

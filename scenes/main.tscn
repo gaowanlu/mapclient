@@ -1,0 +1,11 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/shell/main.gd" id="1_shell"]
+[ext_resource type="PackedScene" uid="uid://c3ho8dyd4d6jj" path="res://scenes/map3d/hud/hud.tscn" id="2_hud"]
+
+[node name="Main" type="Node"]
+script = ExtResource("1_shell")
+
+[node name="HUD" type="CanvasLayer" parent="."]
+
+[node name="Hud" parent="HUD" instance=ExtResource("2_hud")]
