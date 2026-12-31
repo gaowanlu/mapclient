@@ -69,6 +69,13 @@ func build_map_from_server(data: Dictionary) -> void:
 	var beds: Array = data.get("beds", [])
 	var map_name: String = str(data.get("name", ""))
 
+	# 地图内容包围盒 (本地 XZ 平面): 地图尺寸不固定, 由服务器下发的盒体/床动态计算,
+	# 小地图据此自适应缩放/居中。使用 Rect2(x=minX, y=minZ, w, d)。
+	var min_x := INF
+	var min_z := INF
+	var max_x := -INF
+	var max_z := -INF
+
 	for box_data in boxes:
 		var b := _msg_to_dict(box_data)
 		var bx: float = float(b.get("x", 0)) / Config.MAP_DATA_SCALE
@@ -83,15 +90,38 @@ func build_map_from_server(data: Dictionary) -> void:
 		var c: Color = _color_from_hex(col)
 
 		add_box(bx, by, bz, bw, bh, bd, c, collide, boundary)
+		min_x = minf(min_x, bx - bw * 0.5)
+		max_x = maxf(max_x, bx + bw * 0.5)
+		min_z = minf(min_z, bz - bd * 0.5)
+		max_z = maxf(max_z, bz + bd * 0.5)
 
 	for bed_data in beds:
 		var bd_dict := _msg_to_dict(bed_data)
 		build_bed(bd_dict)
+		# 床可能旋转: 按旋转后的 XZ 轴对齐包围盒扩展地图范围。
+		var bed_x: float = float(bd_dict.get("x", 0)) / Config.MAP_DATA_SCALE
+		var bed_z: float = float(bd_dict.get("z", 0)) / Config.MAP_DATA_SCALE
+		var bed_hw: float = float(bd_dict.get("w", 0)) / Config.MAP_DATA_SCALE * 0.5
+		var bed_hd: float = float(bd_dict.get("d", 0)) / Config.MAP_DATA_SCALE * 0.5
+		var bed_rot: float = float(bd_dict.get("rotY", 0)) / Config.MAP_DATA_SCALE
+		var rc: float = absf(cos(bed_rot))
+		var rs: float = absf(sin(bed_rot))
+		var ex: float = rc * bed_hw + rs * bed_hd
+		var ez: float = rs * bed_hw + rc * bed_hd
+		min_x = minf(min_x, bed_x - ex)
+		max_x = maxf(max_x, bed_x + ex)
+		min_z = minf(min_z, bed_z - ez)
+		max_z = maxf(max_z, bed_z + ez)
+
+	var map_bounds := Rect2()
+	if min_x <= max_x and min_z <= max_z:
+		map_bounds = Rect2(min_x, min_z, max_x - min_x, max_z - min_z)
 
 	if _state:
 		_state.session["mapName"] = map_name
 		_state.session["groundY"] = ground_y
 		_state.session["mapSpaceScale"] = Config.MAP_DATA_SCALE
+		_state.store["mapBounds"] = map_bounds
 
 	var log_text := "地图配置已下发: %s 盒数=%d 床数=%d (地面Y=%.1f)" % [map_name, boxes.size(), beds.size(), ground_y]
 	_log(log_text)
@@ -105,6 +135,7 @@ func clear_map() -> void:
 	if _state:
 		_state.session["mapName"] = ""
 		_state.session["mapSize"] = Vector3.ZERO
+		_state.store["mapBounds"] = Rect2()
 
 func clear_beds() -> void:
 	var beds_store = _store_beds()

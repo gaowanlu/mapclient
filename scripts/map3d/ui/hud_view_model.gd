@@ -109,6 +109,11 @@ func players() -> Dictionary:
 func beds() -> Dictionary:
 	return store_value("beds", {})
 
+## 地图内容包围盒 (本地 XZ 平面: position=(minX,minZ), size=(宽,深));
+## 尺寸不固定, 由服务器下发内容动态计算; 未收到地图内容时为空矩形。
+func map_bounds() -> Rect2:
+	return store_value("mapBounds", Rect2())
+
 ## 是否靠近空床 (XZ 距离 <= 3.5)。游戏规则只在这里判定一次, 视图只渲染结果。
 func near_empty_bed() -> bool:
 	if not is_logged_in():

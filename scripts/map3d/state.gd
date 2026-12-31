@@ -58,6 +58,7 @@ var store := {
 	"obstacles": [],          ## 参与碰撞的 AABB 盒
 	"obstacleMeshes": [],     ## 参与射线检测的网格 (射击/遮挡)
 	"mapMeshes": [],           ## 地图网格 (重建地图时清理)
+	"mapBounds": Rect2(),      ## 地图内容包围盒 (本地 XZ 平面: position=(minX,minZ), size=(宽,深))
 	# 坐标校准 (y 为服务器地面绝对高度, 本地以地面为 0)
 	"coordOffset": { "x": 0.0, "y": 0.0, "z": 0.0 },
 	# 输入 (触控摇杆/下蹲; 键盘按键改为在 player_controller 中直接轮询 Input.is_key_pressed)

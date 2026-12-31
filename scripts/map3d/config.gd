@@ -41,7 +41,7 @@ const DRIFT_GOOD_THRESHOLD := 1.0 ## 漂移仪表良好阈值 (预测误差, 世
 
 # ---- 地图 ----
 const MAP_DATA_SCALE := 1000   ## 服务器坐标缩放: 本地单位×1000
-const MAP_EXTENT := 60       ## 小地图半宽 (世界单位)
+const MAP_EXTENT := 60       ## 小地图回退半宽 (世界单位, 服务器尚未下发地图内容时使用)
 const GROUND_Y_DEFAULT := 0   ## 地面高度默认值 (服务器未下发时使用)
 
 # ---- 视角 / 触控 ----
