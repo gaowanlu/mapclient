@@ -4,8 +4,8 @@ extends Node3D
 const Config = preload("res://scripts/map3d/config.gd")
 const BRICK_WALL_SHADER := preload("res://scripts/map3d/shaders/brick_wall.gdshader")
 
-## 共享红砖墙材质 (所有服务器下发的盒体共用, 砖块尺寸按米在世界空间投影)
-var _brick_material: ShaderMaterial
+## 砖墙材质缓存 (按服务器下发的颜色共享, 砖块尺寸按米在世界空间投影)
+var _brick_materials: Dictionary = {}
 
 ## 场景根节点。由 orchestrator 注入 (Main 节点)。
 var _scene: Node3D
@@ -23,22 +23,27 @@ func init(scene: Node3D, state: Node, scene_builder: Node, ui: Node = null) -> v
 	_scene_builder = scene_builder
 	_ui = ui
 
-## 共享红砖墙材质 (懒创建; 服务器 color 字段不再决定外观, 统一为红砖墙)
-func _get_brick_material() -> ShaderMaterial:
-	if _brick_material == null:
-		_brick_material = ShaderMaterial.new()
-		_brick_material.shader = BRICK_WALL_SHADER
-	return _brick_material
+## 按服务器颜色获取砖墙材质 (同色共享; 以服务器颜色为基准生成深浅砖色, 保留砖缝纹理)
+func _get_brick_material(color: Color) -> ShaderMaterial:
+	var key := color.to_html(false)
+	if not _brick_materials.has(key):
+		var mat := ShaderMaterial.new()
+		mat.shader = BRICK_WALL_SHADER
+		mat.set_shader_parameter("brick_color_base", color)
+		mat.set_shader_parameter("brick_color_dark", color.darkened(0.42))
+		mat.set_shader_parameter("brick_color_light", color.lightened(0.28))
+		_brick_materials[key] = mat
+	return _brick_materials[key]
 
 ## 创建盒体 mesh, 位置 (x, GROUND_Y + yRel, z); collide 时加入 store.obstacles / obstacleMeshes。
-## 障碍物 / 建筑 / 围墙统一使用程序化红砖墙材质 (color 参数保留兼容, 不参与外观)。
-func add_box(x: float, y_rel: float, z: float, w: float, h: float, d: float, _color: Color, collide: bool = true, boundary: bool = false) -> MeshInstance3D:
+## 障碍物 / 建筑 / 围墙使用程序化砖墙材质, 颜色取服务器下发的 color 字段。
+func add_box(x: float, y_rel: float, z: float, w: float, h: float, d: float, color: Color, collide: bool = true, boundary: bool = false) -> MeshInstance3D:
 	var mesh := BoxMesh.new()
 	mesh.size = Vector3(w, h, d)
 
 	var m := MeshInstance3D.new()
 	m.mesh = mesh
-	m.material_override = _get_brick_material()
+	m.material_override = _get_brick_material(color)
 	m.position = Vector3(x, _ground_y() + y_rel, z)
 	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	_scene.add_child(m)
